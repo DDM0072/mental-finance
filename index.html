@@ -97,6 +97,16 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .como-f { display: flex; justify-content: space-between; gap: 10px; font-size: 0.86rem; }
 .como-f.tot { border-top: 1px solid var(--line); padding-top: 6px; }
 .gbars-w { display: flex; flex-direction: column; gap: 6px; padding-top: 4px; }
+.save-bar { position: fixed; z-index: 20; left: 50%; transform: translateX(-50%); bottom: calc(70px + env(safe-area-inset-bottom, 0px)); width: min(560px, calc(100% - 24px)); display: flex; align-items: center; gap: 8px; padding: 10px 10px 10px 14px; border-radius: 14px; background: var(--ink); color: var(--bg); box-shadow: 0 8px 24px rgba(0,0,0,.25); font-size: 0.88rem; font-weight: 600; }
+.save-bar[hidden] { display: none; }
+.save-bar span { flex: 1; }
+.save-bar .btn { min-height: 40px; padding: 8px 14px; }
+.save-bar .btn.ghost { background: transparent; color: var(--bg); border-color: color-mix(in srgb, var(--bg) 40%, transparent); }
+.save-bar .btn.primary { background: var(--bg); color: var(--ink); }
+.app.con-barra { padding-bottom: 150px; }
+.card.aviso-borr { border-color: var(--warn); background: var(--warn-soft); }
+.aviso-borr p { margin: 0; font-size: 0.9rem; line-height: 1.45; }
+.row-btn { display: flex; gap: 8px; flex-wrap: wrap; }
 .leyenda { display: grid; grid-template-columns: auto 1fr; gap: 10px 12px; align-items: start; }
 .lp { display: inline-flex; align-items: center; gap: 5px; font-size: 0.8rem; font-weight: 700; padding: 4px 10px; border-radius: 999px; white-space: nowrap; justify-self: start; }
 .lp.ok { background: var(--good-soft); color: var(--good); } .lp.warn { background: var(--warn-soft); color: var(--warn); }
@@ -1015,8 +1025,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
     return h('div', { class: 'note', style: 'margin:-4px 0 0 38px' }, 'Cambio por tarjeta, incluyendo compras a meses: ', ds.map(([id, d]) => `${nombreTarjeta(id)} ${d > 0 ? '+' : '−'}${money(Math.abs(d))}`).join(' · '));
   }
   // Reserva para gastos: money in debit/payroll accounts meant for upcoming expenses. Not savings: working capital with a floor.
-  const pisoCfg = () => Object.assign({ pctFijos: 1, pctFlex: 0.5 }, S.modelo.piso || {});
-  function pisoMensual(P) { const c = pisoCfg(); return (P.fijos * Number(c.pctFijos) + Math.max(0, P.flexible) * Number(c.pctFlex)) * 52 / 12; }
+  const pisoCfg = (m = S.modelo) => Object.assign({ pctFijos: 1, pctFlex: 0.5 }, m.piso || {});
+  function pisoMensual(P, m) { const c = pisoCfg(m); return (P.fijos * Number(c.pctFijos) + Math.max(0, P.flexible) * Number(c.pctFlex)) * 52 / 12; }
   function reservaBlock(P, c, prev) {
     if (!c || c.reserva == null) return null;
     const piso = pisoMensual(P), d = c.reserva - piso, tol = Math.max(500, piso * 0.05);
@@ -1316,6 +1326,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
     let o; try { o = JSON.parse(texto); } catch (e) { toast('Ese archivo no es un respaldo válido.'); return; }
     const d = o && o.app === 'mental-finance' ? o.data : null;
     if (!d || !d.modelo) { toast('Ese archivo no es un respaldo de Mental Finance.'); return; }
+    S.borrador = null;
     for (const k of RESP_KEYS) if (d[k] !== undefined) { S[k] = d[k]; save(k); }
     S.metas = S.metas || []; S.pagos = S.pagos || {}; S.cierres = S.cierres || []; S.gastos = S.gastos || []; S.planHist = S.planHist || []; S._base = JSON.stringify(clavePlan(S.modelo));
     toast('Respaldo importado.'); go('hoy');
@@ -1333,8 +1344,21 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
   }
 
   // ---------------------------------------------------------- Mi modelo
+  // edits go to a draft (S.borrador); "Guardar" applies them all at once (and records the plan history once)
+  const hayCambios = () => !!S.borrador && JSON.stringify(S.borrador) !== JSON.stringify(S.modelo);
+  function marcarCambios() {
+    const on = hayCambios(), bar = $('#save-bar'); if (bar) bar.hidden = !on;
+    $('#app').classList.toggle('con-barra', on && S.tab === 'modelo');
+    const t = $('#fijos-total'); if (t && S.borrador) t.textContent = `Gastos fijos · ${money(plan(S.borrador, today().slice(0, 7)).fijos)} por semana`;
+  }
+  function guardarModelo() {
+    if (!S.borrador) return;
+    S.modelo = S.borrador; S.borrador = null; save('modelo'); render();
+    toast('Guardado. Tu modelo ya se refleja en Hoy.');
+  }
+  function descartarModelo() { S.borrador = null; render(); toast('Cambios descartados.'); }
   function diaPagoField(m) {
-    const fr = m.ingresoFrecuencia, upd = (fn) => { fn(); save('modelo'); };
+    const fr = m.ingresoFrecuencia, upd = (fn) => { fn(); marcarCambios(); };
     if (fr === 'Semanal') return h('label', { class: 'fld' }, '¿Qué día te pagan?', h('select', { id: 'm-dia', onchange: (e) => upd(() => { m.diaPago = Number(e.target.value); }) }, DIAS_L.map((n, i) => h('option', { value: String(i), selected: Number(m.diaPago ?? 5) === i ? true : null }, n.charAt(0).toUpperCase() + n.slice(1)))));
     if (fr === 'Catorcenal') return h('label', { class: 'fld' }, 'Fecha de tu último pago', h('input', { type: 'date', value: m.refPago || null, onchange: (e) => upd(() => { m.refPago = e.target.value; }) }));
     if (fr === 'Quincenal') return h('p', { class: 'note' }, 'Días de pago: el 15 y el último de cada mes.');
@@ -1371,12 +1395,13 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
   }
 
   function viewModelo() {
-    const m = S.modelo, ym = today().slice(0, 7), P = plan(m, ym);
-    const upd = (fn) => { fn(); save('modelo'); refreshResult(); };
+    if (!S.borrador) S.borrador = JSON.parse(JSON.stringify(S.modelo));
+    const m = S.borrador, ym = today().slice(0, 7), P = plan(m, ym);
+    const upd = (fn) => { fn(); marcarCambios(); refreshResult(); };
     const sel = (val, on) => h('select', { onchange: (e) => on(e.target.value) }, Object.keys(FREQ).map((k) => h('option', { value: k, selected: k === val }, FREQ_TXT[k].charAt(0).toUpperCase() + FREQ_TXT[k].slice(1))));
     const result = h('p', { class: 'result', id: 'model-result' });
     function refreshResult() {
-      const Q = plan(S.modelo, ym);
+      const Q = plan(m, ym);
       result.textContent = Q.flexible >= 0 ? `Puedes gastar ${money(Q.flexible)} por semana en lo flexible (${money(Q.flexible * 52 / 12)} al mes) y apartar ${money(Q.ahorro)} por semana.` : `Tus fijos y tu ahorro suman más que tu ingreso por ${money(-Q.flexible)} a la semana.`;
     }
     refreshResult();
@@ -1410,21 +1435,21 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
             h('label', { class: 'fld' }, '¿Desde cuándo? (opcional)', h('input', { type: 'month', value: f.inicia || null, oninput: (e) => upd(() => { f.inicia = e.target.value || null; ref(); }) }))),
           help,
           h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: f.esAhorro ? true : null, onchange: (e) => upd(() => { f.esAhorro = e.target.checked; ref(); }) }), h('span', {}, 'Es ahorro (ej. PPR)')),
-          h('div', { class: 'meta' }, h('span', {}, `${P.ingreso ? Math.round(anual() / 52 / P.ingreso * 100) : 0}% de tu ingreso`), h('button', { class: 'btn small', 'aria-label': `Quitar ${f.concepto}`, onclick: () => { m.fijos.splice(i, 1); S.abierto = null; save('modelo'); render(); } }, 'Quitar'))));
+          h('div', { class: 'meta' }, h('span', {}, `${P.ingreso ? Math.round(anual() / 52 / P.ingreso * 100) : 0}% de tu ingreso`), h('button', { class: 'btn small', 'aria-label': `Quitar ${f.concepto}`, onclick: () => { m.fijos.splice(i, 1); S.abierto = null; render(); } }, 'Quitar'))));
       return d;
     }));
-    const fijos = h('section', { class: 'card' }, h('div', { class: 'top' }, h('h2', {}, `Gastos fijos · ${money(P.fijos)} por semana`)),
+    const fijos = h('section', { class: 'card' }, h('div', { class: 'top' }, h('h2', { id: 'fijos-total' }, `Gastos fijos · ${money(P.fijos)} por semana`)),
       h('p', { class: 'note' }, 'Lo que pagas cada periodo, con su monto real. Márcalo como esencial (lo necesitas) o discrecional (lo elegiste y podrías quitarlo), y si tiene fecha de fin.'),
-      list, h('button', { class: 'btn', onclick: () => { m.fijos.push({ concepto: 'Nuevo gasto fijo', monto: 0, frecuencia: 'Mensual', tipo: 'esencial' }); S.abierto = m.fijos.length - 1; save('modelo'); render(); } }, '+ Agregar gasto fijo'));
+      list, h('button', { class: 'btn', onclick: () => { (m.fijos = m.fijos || []).push({ concepto: 'Nuevo gasto fijo', monto: 0, frecuencia: 'Mensual', tipo: 'esencial' }); S.abierto = m.fijos.length - 1; render(); } }, '+ Agregar gasto fijo'));
     const tarjetas = h('section', { class: 'card', id: 'tarjetas' }, h('h2', {}, 'Tarjetas de crédito'),
       h('p', { class: 'note' }, 'Regístralas para capturar en tu cierre del mes cuánto debes en cada una. No necesitas números de tarjeta, solo un nombre.'),
       h('div', { class: 'tlist' }, (m.tarjetas || []).map((t, i) => h('div', { class: 'entry' },
-        h('input', { type: 'text', value: t.nombre, 'aria-label': 'Nombre de la tarjeta', oninput: (e) => { t.nombre = e.target.value; save('modelo'); } }),
-        h('button', { class: 'btn small', 'aria-label': `Quitar ${t.nombre}`, onclick: () => { m.tarjetas.splice(i, 1); save('modelo'); render(); } }, 'Quitar')))),
-      h('button', { class: 'btn', onclick: () => { (m.tarjetas = m.tarjetas || []).push({ id: Math.random().toString(36).slice(2, 8), nombre: 'Nueva tarjeta' }); save('modelo'); render(); } }, '+ Agregar tarjeta'));
-    const pc = pisoCfg(), pisoTxt = h('p', { class: 'result', id: 'piso-result' });
-    const refPiso = () => { pisoTxt.textContent = `Tu piso: ${money(pisoMensual(plan(S.modelo, ym)))} en tus cuentas de débito.`; };
-    const setPiso = (k, v) => { S.modelo.piso = Object.assign(pisoCfg(), { [k]: Math.max(0, Number(v || 0)) / 100 }); save('modelo'); refPiso(); };
+        h('input', { type: 'text', value: t.nombre, 'aria-label': 'Nombre de la tarjeta', oninput: (e) => { t.nombre = e.target.value; marcarCambios(); } }),
+        h('button', { class: 'btn small', 'aria-label': `Quitar ${t.nombre}`, onclick: () => { m.tarjetas.splice(i, 1); render(); } }, 'Quitar')))),
+      h('button', { class: 'btn', onclick: () => { (m.tarjetas = m.tarjetas || []).push({ id: Math.random().toString(36).slice(2, 8), nombre: 'Nueva tarjeta' }); render(); } }, '+ Agregar tarjeta'));
+    const pc = pisoCfg(m), pisoTxt = h('p', { class: 'result', id: 'piso-result' });
+    const refPiso = () => { pisoTxt.textContent = `Tu piso: ${money(pisoMensual(plan(m, ym), m))} en tus cuentas de débito.`; };
+    const setPiso = (k, v) => { m.piso = Object.assign(pisoCfg(m), { [k]: Math.max(0, Number(v || 0)) / 100 }); marcarCambios(); refPiso(); };
     refPiso();
     const piso = h('section', { class: 'card', id: 'piso' }, h('h2', {}, 'Reserva para gastos'),
       h('p', { class: 'note' }, 'El piso que deberías mantener en tus cuentas de débito para cubrir lo que viene. Lo que tengas arriba es ahorro sin asignar; debajo, una señal de que gastas de más.'),
@@ -1432,7 +1457,10 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
         h('label', { class: 'fld' }, '% de tus fijos del mes', h('input', { type: 'number', id: 'piso-f', inputmode: 'decimal', min: '0', value: String(Math.round(pc.pctFijos * 100)), oninput: (e) => setPiso('pctFijos', e.target.value) })),
         h('label', { class: 'fld' }, '% de tu flexible del mes', h('input', { type: 'number', id: 'piso-x', inputmode: 'decimal', min: '0', value: String(Math.round(pc.pctFlex * 100)), oninput: (e) => setPiso('pctFlex', e.target.value) }))),
       pisoTxt);
-    return [h('div', { class: 'head' }, h('span', { class: 'brand' }, 'Mi modelo'), h('div', { class: 'head-r' }, helpBtn())), ingreso, viewObjetivos(), fijos, tarjetas, piso, viewRespaldo()];
+    const barra = h('div', { class: 'save-bar', id: 'save-bar', role: 'region', 'aria-label': 'Cambios sin guardar', hidden: hayCambios() ? null : true },
+      h('span', {}, 'Tienes cambios sin guardar'), h('button', { class: 'btn ghost', onclick: descartarModelo }, 'Descartar'), h('button', { class: 'btn primary', onclick: guardarModelo }, 'Guardar'));
+    queueMicrotask(marcarCambios);
+    return [h('div', { class: 'head' }, h('span', { class: 'brand' }, 'Mi modelo'), h('div', { class: 'head-r' }, helpBtn())), ingreso, viewObjetivos(), fijos, tarjetas, piso, viewRespaldo(), barra];
   }
 
 
@@ -1479,11 +1507,14 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
   }
 
   // ---------------------------------------------------------- shell
-  function go(t) { S.tab = t; S.editando = null; render(); window.scrollTo(0, 0); }
+  function go(t) { if (S.tab === 'modelo' && t !== 'modelo' && !hayCambios()) S.borrador = null; S.tab = t; S.editando = null; render(); window.scrollTo(0, 0); }
   document.querySelectorAll('.tabbar button').forEach((b) => b.addEventListener('click', () => go(b.dataset.tab)));
   function render() {
     document.querySelectorAll('.tabbar button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === S.tab)));
-    $('#app').replaceChildren(...[].concat(S.tab === 'historial' ? viewHistorial() : S.tab === 'ayuda' ? viewAyuda() : S.tab === 'modelo' ? viewModelo() : S.tab === 'gastos' ? viewGastos() : viewHoy()).filter(Boolean));
+    const aviso = S.tab !== 'modelo' && hayCambios() ? h('section', { class: 'card aviso-borr', id: 'aviso-borrador' }, h('p', {}, h('b', {}, 'Tienes cambios sin guardar en Mi modelo.'), ' Todavía no se reflejan aquí.'),
+      h('div', { class: 'row-btn' }, h('button', { class: 'btn primary', onclick: guardarModelo }, 'Guardar ahora'), h('button', { class: 'btn ghost', onclick: () => go('modelo') }, 'Revisarlos'))) : null;
+    $('#app').classList.toggle('con-barra', S.tab === 'modelo' && hayCambios());
+    $('#app').replaceChildren(...[aviso].concat(S.tab === 'historial' ? viewHistorial() : S.tab === 'ayuda' ? viewAyuda() : S.tab === 'modelo' ? viewModelo() : S.tab === 'gastos' ? viewGastos() : viewHoy()).filter(Boolean));
   }
   render();
 })();
