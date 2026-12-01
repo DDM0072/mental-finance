@@ -97,13 +97,19 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .como-f { display: flex; justify-content: space-between; gap: 10px; font-size: 0.86rem; }
 .como-f.tot { border-top: 1px solid var(--line); padding-top: 6px; }
 .gbars-w { display: flex; flex-direction: column; gap: 6px; padding-top: 4px; }
-.save-bar { position: fixed; z-index: 20; left: 50%; transform: translateX(-50%); bottom: calc(70px + env(safe-area-inset-bottom, 0px)); width: min(560px, calc(100% - 24px)); display: flex; align-items: center; gap: 8px; padding: 10px 10px 10px 14px; border-radius: 14px; background: var(--ink); color: var(--bg); box-shadow: 0 8px 24px rgba(0,0,0,.25); font-size: 0.88rem; font-weight: 600; }
+.save-bar { position: fixed; z-index: 20; left: 50%; transform: translateX(-50%); bottom: calc(70px + env(safe-area-inset-bottom, 0px)); width: min(560px, calc(100% - 24px)); display: flex; align-items: center; gap: 8px; min-height: 52px; padding: 6px 10px 6px 14px; border-radius: 14px; background: var(--panel); color: var(--good); border: 1px solid var(--line); box-shadow: 0 6px 18px rgba(0,0,0,.12); font-size: 0.88rem; font-weight: 600; }
+.save-bar.pend { background: var(--ink); color: var(--bg); border-color: var(--ink); box-shadow: 0 8px 24px rgba(0,0,0,.25); }
+.note.ver { text-align: center; margin-top: 4px; }
+.upd-bar { position: fixed; z-index: 30; left: 50%; transform: translateX(-50%); top: calc(10px + env(safe-area-inset-top, 0px)); width: min(560px, calc(100% - 24px)); display: flex; align-items: center; gap: 10px; padding: 10px 10px 10px 14px; border-radius: 14px; background: var(--accent); color: #fff; box-shadow: 0 8px 24px rgba(0,0,0,.25); font-size: 0.88rem; font-weight: 600; }
+.upd-bar span { flex: 1; }
+.upd-bar button { border: 0; border-radius: 10px; background: #fff; color: var(--accent); font: inherit; font-weight: 700; padding: 10px 14px; min-height: 40px; cursor: pointer; }
 .save-bar[hidden] { display: none; }
 .save-bar span { flex: 1; }
 .save-bar .btn { min-height: 40px; padding: 8px 14px; }
 .save-bar .btn.ghost { background: transparent; color: var(--bg); border-color: color-mix(in srgb, var(--bg) 40%, transparent); }
 .save-bar .btn.primary { background: var(--bg); color: var(--ink); }
 .app.con-barra { padding-bottom: 150px; }
+.app.con-barra ~ .toast { bottom: calc(136px + env(safe-area-inset-bottom, 0px)); }
 .card.aviso-borr { border-color: var(--warn); background: var(--warn-soft); }
 .aviso-borr p { margin: 0; font-size: 0.9rem; line-height: 1.45; }
 .row-btn { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -348,6 +354,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
   // first day of the user's spending week (0 = domingo … 6 = sábado); default lunes
   const diaInicio = () => (S.modelo.inicioSemana != null ? Number(S.modelo.inicioSemana) : 1);
   const inicioSem = (d) => { const k = (new Date(d + 'T12:00:00Z').getUTCDay() - diaInicio() + 7) % 7; return addDays(d, -k); };
+  const APP_VER = 'v10';   // replaced by build_app.py with the published version (e.g. v10)
   const toast = (m) => { const t = $('#toast'); t.textContent = m; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => { t.hidden = true; }, 2600); };
 
   // ---------------------------------------------------------- model
@@ -1347,8 +1354,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
   // edits go to a draft (S.borrador); "Guardar" applies them all at once (and records the plan history once)
   const hayCambios = () => !!S.borrador && JSON.stringify(S.borrador) !== JSON.stringify(S.modelo);
   function marcarCambios() {
-    const on = hayCambios(), bar = $('#save-bar'); if (bar) bar.hidden = !on;
-    $('#app').classList.toggle('con-barra', on && S.tab === 'modelo');
+    const on = hayCambios(), bar = $('#save-bar');
+    if (bar) { bar.classList.toggle('pend', on); bar.querySelector('.sb-t').textContent = on ? 'Tienes cambios sin guardar' : '✓ Todo guardado'; bar.querySelectorAll('button').forEach((b) => { b.hidden = !on; }); }
     const t = $('#fijos-total'); if (t && S.borrador) t.textContent = `Gastos fijos · ${money(plan(S.borrador, today().slice(0, 7)).fijos)} por semana`;
   }
   function guardarModelo() {
@@ -1457,10 +1464,10 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
         h('label', { class: 'fld' }, '% de tus fijos del mes', h('input', { type: 'number', id: 'piso-f', inputmode: 'decimal', min: '0', value: String(Math.round(pc.pctFijos * 100)), oninput: (e) => setPiso('pctFijos', e.target.value) })),
         h('label', { class: 'fld' }, '% de tu flexible del mes', h('input', { type: 'number', id: 'piso-x', inputmode: 'decimal', min: '0', value: String(Math.round(pc.pctFlex * 100)), oninput: (e) => setPiso('pctFlex', e.target.value) }))),
       pisoTxt);
-    const barra = h('div', { class: 'save-bar', id: 'save-bar', role: 'region', 'aria-label': 'Cambios sin guardar', hidden: hayCambios() ? null : true },
-      h('span', {}, 'Tienes cambios sin guardar'), h('button', { class: 'btn ghost', onclick: descartarModelo }, 'Descartar'), h('button', { class: 'btn primary', onclick: guardarModelo }, 'Guardar'));
+    const barra = h('div', { class: 'save-bar', id: 'save-bar', role: 'status', 'aria-live': 'polite' },
+      h('span', { class: 'sb-t' }, '✓ Todo guardado'), h('button', { class: 'btn ghost', onclick: descartarModelo, hidden: true }, 'Descartar'), h('button', { class: 'btn primary', onclick: guardarModelo, hidden: true }, 'Guardar'));
     queueMicrotask(marcarCambios);
-    return [h('div', { class: 'head' }, h('span', { class: 'brand' }, 'Mi modelo'), h('div', { class: 'head-r' }, helpBtn())), ingreso, viewObjetivos(), fijos, tarjetas, piso, viewRespaldo(), barra];
+    return [h('div', { class: 'head' }, h('span', { class: 'brand' }, 'Mi modelo'), h('div', { class: 'head-r' }, helpBtn())), ingreso, viewObjetivos(), fijos, tarjetas, piso, viewRespaldo(), h('p', { class: 'note ver' }, `Mental Finance · versión ${APP_VER}`), barra];
   }
 
 
@@ -1503,7 +1510,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
         T('Cuadre', 'Compara lo que dijiste que apartaste contra lo que de verdad crecieron tus metas. Si no cuadra, te pregunto qué lo explica.'),
         T('Puente', 'La gráfica que explica cómo pasaste de tu patrimonio al inicio al del cierre: lo que apartaste, diferencias en metas, deuda y reserva.'),
         T('Más / Menos deuda y compras a meses (MSI)', 'El cambio en lo que debes en tarjetas entre cierres. Las compras a meses que registras como fijo se restan solas para no contarlas dos veces.')));
-    return [head, colores, pasos, glos];
+    return [head, colores, pasos, glos, h('p', { class: 'note ver' }, `Mental Finance · versión ${APP_VER}`)];
   }
 
   // ---------------------------------------------------------- shell
@@ -1513,7 +1520,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
     document.querySelectorAll('.tabbar button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === S.tab)));
     const aviso = S.tab !== 'modelo' && hayCambios() ? h('section', { class: 'card aviso-borr', id: 'aviso-borrador' }, h('p', {}, h('b', {}, 'Tienes cambios sin guardar en Mi modelo.'), ' Todavía no se reflejan aquí.'),
       h('div', { class: 'row-btn' }, h('button', { class: 'btn primary', onclick: guardarModelo }, 'Guardar ahora'), h('button', { class: 'btn ghost', onclick: () => go('modelo') }, 'Revisarlos'))) : null;
-    $('#app').classList.toggle('con-barra', S.tab === 'modelo' && hayCambios());
+    $('#app').classList.toggle('con-barra', S.tab === 'modelo');
     $('#app').replaceChildren(...[aviso].concat(S.tab === 'historial' ? viewHistorial() : S.tab === 'ayuda' ? viewAyuda() : S.tab === 'modelo' ? viewModelo() : S.tab === 'gastos' ? viewGastos() : viewHoy()).filter(Boolean));
   }
   render();
@@ -1522,6 +1529,31 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 <script>
 if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
 try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
+(() => {
+  const VER = 'v10'; let avisado = false;
+  async function revisar() {
+    if (avisado || !navigator.onLine || location.protocol !== 'https:') return;
+    try { const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration(); if (reg) reg.update(); } catch (e) {}
+    try {
+      const r = await fetch('./sw.js?v=' + Date.now(), { cache: 'no-store' }); if (!r.ok) return;
+      const m = (await r.text()).match(/mental-finance-(v[0-9]+)/);
+      if (m && m[1] !== VER) { avisado = true; mostrar(m[1]); }
+    } catch (e) {}
+  }
+  function mostrar(nueva) {
+    const bar = document.createElement('div'); bar.className = 'upd-bar'; bar.setAttribute('role', 'alert');
+    const t = document.createElement('span'); t.textContent = 'Hay una versión nueva de la app (' + nueva + ').';
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Actualizar';
+    b.onclick = async () => { b.disabled = true; b.textContent = 'Actualizando…';
+      try { const ks = await caches.keys(); await Promise.all(ks.map((k) => caches.delete(k))); } catch (e) {}
+      try { const reg = await navigator.serviceWorker.getRegistration(); if (reg) await reg.update(); } catch (e) {}
+      location.reload(); };
+    bar.append(t, b); document.body.append(bar);
+  }
+  window.addEventListener('load', revisar);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') revisar(); });
+  window.addEventListener('focus', revisar);
+})();
 </script>
 </body>
 </html>
