@@ -20,8 +20,6 @@
 :root { --ok:var(--ahorro); --warn:var(--gasto); --blue:var(--pat); --green:var(--ahorro); color-scheme: light dark; }
 * { box-sizing:border-box; } html, body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif; -webkit-text-size-adjust:100%; -webkit-font-smoothing:antialiased; font-variant-numeric:tabular-nums; }
 button, input, select { font:inherit; color:inherit; }
-.demo { position:sticky; top:0; z-index:20; background:#2b2f36; color:#fff; font-size:12px; padding:6px 10px; display:flex; flex-wrap:wrap; gap:6px; align-items:center; justify-content:center; }
-.demo b { font-weight:600; margin-right:4px; } .demo button { background:transparent; border:1px solid rgba(255,255,255,.45); color:#fff; border-radius:7px; padding:3px 8px; cursor:pointer; }
 main { max-width:460px; margin:0 auto; padding:calc(12px + env(safe-area-inset-top, 0px)) max(14px, env(safe-area-inset-right, 0px)) calc(150px + env(safe-area-inset-bottom, 0px)) max(14px, env(safe-area-inset-left, 0px)); }
 .head { display:flex; justify-content:space-between; align-items:center; gap:8px; margin:6px 2px 14px; } .head h1 { font-size:28px; margin:0; font-weight:700; letter-spacing:-.02em; } .head .sub { font-size:13px; color:var(--muted); }
 .head .r { display:flex; align-items:center; gap:8px; }
@@ -46,8 +44,8 @@ main { max-width:460px; margin:0 auto; padding:calc(12px + env(safe-area-inset-t
 .lines > div { display:flex; justify-content:space-between; gap:10px; padding:10px 0; border-top:1px solid var(--line); font-size:14px; } .lines > div > span:first-child { color:var(--muted); }
 .st { display:inline-flex; align-items:center; gap:6px; font-size:13px; font-weight:600; border-radius:999px; padding:5px 10px; white-space:nowrap; border:0; }
 .st.ok { color:var(--ahorro); background:var(--okbg); } .st.warn, .st.ask { color:var(--gasto); background:var(--warnbg); } .st.bad { color:var(--bad); background:var(--badbg); }
-.badge { display:inline-flex; align-items:center; gap:8px; font-weight:650; font-size:17px; } .dot { width:26px; height:26px; border-radius:50%; display:inline-flex; align-items:center; justify-content:center; font-size:14px; font-weight:700; }
-.ok { color:var(--ok); } .warn { color:var(--warn); } .bad { color:var(--bad); } .dot.ok { background:var(--okbg); } .dot.warn { background:var(--warnbg); } .dot.bad { background:var(--badbg); }
+.badge { display:inline-flex; align-items:center; gap:8px; font-weight:650; font-size:17px; }
+.ok { color:var(--ok); } .warn { color:var(--warn); } .bad { color:var(--bad); }
 .sq { width:36px; height:36px; border-radius:12px; display:grid; place-items:center; font-weight:700; font-size:15px; flex:none; }
 .sq.ok { color:var(--ahorro); background:var(--okbg); } .sq.warn, .sq.ask { color:var(--gasto); background:var(--warnbg); } .sq.bad { color:var(--bad); background:var(--badbg); }
 .note { font-size:12px; color:var(--muted); margin-top:8px; } .faint { color:var(--faint); }
@@ -74,7 +72,6 @@ main { max-width:460px; margin:0 auto; padding:calc(12px + env(safe-area-inset-t
 .dl { font-size:13px; margin-top:7px; display:flex; justify-content:space-between; gap:8px; color:var(--muted); min-height:18px; }
 .sum { background:var(--card2); border-radius:14px; padding:12px 14px; margin:4px 0 12px; font-size:14px; } .sum > div { display:flex; justify-content:space-between; padding:3px 0; } .sum > div > span:first-child { color:var(--muted); } .sum .t { border-top:1px solid var(--line); margin-top:6px; padding-top:8px; font-weight:700; } .sum .t > span:first-child { color:var(--ink); }
 .fld { display:block; margin:10px 0; font-size:14px; } .fld .lab { display:flex; justify-content:space-between; margin-bottom:4px; } .fld .lab span:last-child { color:var(--muted); font-size:12px; }
-.info { background:var(--card2); border-radius:12px; padding:10px 12px; font-size:13px; color:var(--muted); margin-top:10px; }
 .ask { background:var(--warnbg); border-radius:16px; padding:14px; margin-top:12px; }
 .chip { display:inline-flex; align-items:center; gap:6px; font-size:13px; background:var(--card2); border:1px solid var(--line); border-radius:999px; padding:7px 12px; color:var(--muted); cursor:pointer; } .chip b { color:var(--ink); font-weight:600; } .chip .a { color:var(--acc); }
 .chips { display:flex; gap:6px; flex-wrap:wrap; margin-top:14px; } .chips .chip { color:var(--ink); }
@@ -133,8 +130,8 @@ select.in { display:block; width:100%; -webkit-appearance:none; appearance:none;
   const P = 'mf.';
   const store = { get: (k, d) => { try { const v = localStorage.getItem(P + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }, set: (k, v) => { try { localStorage.setItem(P + k, JSON.stringify(v)); } catch (e) {} } };
   const clone = (x) => JSON.parse(JSON.stringify(x));
-  const VER = 'v15-proto';
-  const APP_VER = 'v15';
+  const VER = 'proto';
+  const APP_VER = 'v16';
   function reset() { for (const k of ['modelo', 'metas', 'pagos', 'gastos', 'cierres', 'fecha']) if (SEED[k] !== undefined) store.set(k, clone(SEED[k])); store.set('ver', VER); }
   // a new version never erases what you captured: it only loads the starting data if there is nothing saved ("Reiniciar" still resets on purpose)
   if (store.get('modelo') == null) reset(); else store.set('ver', VER);
@@ -271,7 +268,6 @@ select.in { display:block; width:100%; -webkit-appearance:none; appearance:none;
   const ICON = { ok: '✓', warn: '≈', bad: '✕', ask: '?' };
   const TXT = { ok: 'En rango', warn: 'Cerca', bad: 'Fuera', ask: 'Falta un dato' };
   const badge = (g, txt) => h('span', { class: 'st ' + g, style: 'font-size:14px;white-space:normal' }, ICON[g], ' ', txt || TXT[g]);
-  const barColor = (r) => r < 0.9 ? 'var(--ok)' : r <= 1.1 ? 'var(--warn)' : 'var(--bad)';
 
   // ============================================================ charts (inline SVG)
   const kf = (v, sg) => { const a = Math.abs(v), t = a >= 1000 ? `$${(a / 1000).toLocaleString('es-MX', { maximumFractionDigits: 1 })}k` : `$${Math.round(a)}`; return (v < -0.5 ? '−' : sg && v > 0.5 ? '+' : '') + t; };
@@ -485,20 +481,7 @@ select.in { display:block; width:100%; -webkit-appearance:none; appearance:none;
     S.rev = { paso: 1, metas: {}, tarjetas: {}, colchon: '', mes: u.inicio ? today().slice(0, 7) : pendiente() || today().slice(0, 7), base: u, avance: !u.inicio && !pendiente() };
     render();
   }
-  function ejemplo() {   // demo only: plausible balances for the month, with the aguinaldo in December
-    const u = S.cierres.at(-1), hoy = today(), m = S.modelo, t = tramoVivo(m, u.fecha, hoy), mes = +S.rev.mes.slice(5, 7);
-    const ap = Object.entries(S.pagos).filter(([d]) => d > u.fecha && d <= hoy).reduce((a, [, v]) => a + v.monto, 0);
-    const gasto = t.flexPlan * (mes === 12 ? 1.6 : 0.9 + Math.random() * 0.2), extra = mes === 12 ? 12000 : 0, dPat = t.ing - t.fij - gasto + extra;
-    const ids = S.metas.map((x) => x.id), r10 = (v) => Math.round(v / 10) * 10;
-    let dMetas = 0; S.rev.aport = S.rev.aport || {};
-    const sinDestino = Object.entries(S.pagos).filter(([d, v]) => d > u.fecha && d <= hoy && !v.a).reduce((t, [, v]) => t + v.monto, 0);
-    S.metas.forEach((mt, k) => { const id = mt.id, add = aportDePagos(id, u.fecha, hoy) + (k === 0 ? sinDestino : 0), prev = Number(u.metas[id] || 0); dMetas += add;
-      const rd = mt.tipo === 'inversion' ? r10(prev * (Math.random() * 0.04 - 0.015)) : 0; if (mt.tipo === 'inversion' && k === 0 && sinDestino) S.rev.aport[id] = String(sinDestino); S.rev.metas[id] = String(r10(prev + add + rd)); });
-    const consPrev = deudaDe(u), consNow = Math.max(0, consPrev + (Math.random() * 800 - 400)), msiNow = msiEn(m, hoy), totPrev = sum(u.tarjetas) || 1;
-    (m.tarjetas || []).forEach((tj) => { S.rev.tarjetas[tj.id] = String(r10((consNow + msiNow) * (Number(u.tarjetas[tj.id] || 0) / totPrev))); });
-    S.rev.colchon = String(r10(u.colchon + dPat - dMetas + (consNow - consPrev) + (provEn(m, hoy) - provDe(u))));
-    render();
-  }
+null
   function guardarRevision() {
     const R0 = S.rev, u = R0.base, hoy = today();
     const c = { fecha: hoy, metas: {}, tarjetas: {}, colchon: Number(R0.colchon), msi: msiEn(S.modelo, hoy), prov: provEn(S.modelo, hoy), aport: {} };
@@ -515,7 +498,7 @@ select.in { display:block; width:100%; -webkit-appearance:none; appearance:none;
     const top = h('div', { class: 'k', style: 'margin:8px 2px 8px' }, titulo);
     const pasos = paso < 4 ? h('div', { class: 'pasos', 'aria-label': `Paso ${paso} de 3` }, ['Metas', 'Tarjetas', 'Cuentas'].map((t, k) => h('span', { class: k + 1 === paso ? 'ya' : k + 1 < paso ? 'hecho' : '', style: k + 1 === paso ? `background:${COLS[k]}` : '' }, k + 1 < paso ? '✓ ' + t : t))) : null;
     const nav = (txt, fn, cls = 'pri') => h('div', { class: 'row', style: 'margin-top:16px' }, h('button', { class: 'btn', style: 'flex:0 0 auto', onclick: () => { if (paso === 1) { S.rev = null; } else R0.paso--; render(); } }, paso === 1 ? 'Cancelar' : 'Atrás'), h('button', { class: 'btn ' + cls, onclick: fn }, txt));
-    const demoFill = null;
+    const demoFill = null || null;
     // a field card: colored edge, the value before, and what changed while you type
     const campo = (lab, antes, val, on, col, delta) => {
       const dl = h('div', { class: 'dl' }), i = h('input', { class: 'in', type: 'number', inputmode: 'decimal', value: val, placeholder: money(antes), 'aria-label': lab });
@@ -526,7 +509,7 @@ select.in { display:block; width:100%; -webkit-appearance:none; appearance:none;
     const sube = (d, bueno) => h('span', { class: (d >= 0) === bueno ? 'ok' : 'bad', style: 'font-weight:600' }, `${d >= 0 ? '▲' : '▼'} ${money(Math.abs(d))}`);
     if (paso === 1) return [top, pasos, h('div', { class: 'q' }, '¿Cuánto tienes en tus metas?'), h('div', { class: 'k', style: 'margin:-4px 0 14px;font-size:14px' }, 'Copia el saldo de tu banco o app. Si no cambió, déjalo vacío.'),
       S.metas.map((mt) => mt.tipo !== 'inversion' ? campo(mt.nombre, baseMeta(mt, u), R0.metas[mt.id] ?? '', (v) => { R0.metas[mt.id] = v; }, 'var(--ahorro)', (v) => v == null ? [h('span', {}, 'Sin cambios')] : [sube(v - baseMeta(mt, u), true)]) : campoInv(mt, u, R0)),
-      APP_VER === 'prototipo' ? demoFill : null, nav('Siguiente', () => { R0.paso = 2; render(); })];
+      demoFill, nav('Siguiente', () => { R0.paso = 2; render(); })];
     if (paso === 2) {
       const tj = S.modelo.tarjetas || [], msi = msiEn(S.modelo, hoy), tot = h('div', { class: 'sum' });
       const pintaTot = () => { const t = tj.reduce((a, x) => a + (R0.tarjetas[x.id] === '' || R0.tarjetas[x.id] == null ? Number(u.tarjetas[x.id] || 0) : Number(R0.tarjetas[x.id])), 0);
@@ -865,7 +848,7 @@ select.in { display:block; width:100%; -webkit-appearance:none; appearance:none;
     const seg = (mt) => h('div', { class: 'row', style: 'gap:6px;flex:none' }, [['ahorro', 'Ahorro'], ['inversion', 'Inversión']].map(([v, t]) => h('button', { class: 'btn sm' + (mt.tipo === v ? ' pri' : ''), 'aria-pressed': String(mt.tipo === v), onclick: () => { mt.tipo = v; save('metas'); render(); } }, t)));
     return [h('div', { class: 'head' }, h('h1', {}, 'Tu app cambió')),
       h('section', { class: 'card' }, h('div', { style: 'font-size:15px;line-height:1.6' },
-        h('div', {}, '• Ahora revisas tus saldos ', h('b', {}, 'una vez al mes'), '.'),
+        h('div', {}, '• Revisas tus saldos ', h('b', {}, 'al final de cada mes'), ', o cuando quieras con "Actualizar saldos".'),
         h('div', {}, '• Lo que puedes gastar es ', h('b', {}, 'el mismo cada semana'), ': tu colchón absorbe los meses de 4 y 5 pagos.'),
         h('div', {}, '• Tus ', h('b', {}, 'pagos anuales'), ' se reservan poco a poco, y las ', h('b', {}, 'inversiones'), ' muestran aparte lo que ganan o pierden.'))),
       S.metas.length ? h('section', { class: 'card' }, h('b', {}, '¿Qué es cada meta?'), h('div', { class: 'note', style: 'margin:2px 0 8px' }, 'En una inversión separo lo que gana o pierde con el mercado de lo que tú gastas.'),
@@ -889,31 +872,26 @@ select.in { display:block; width:100%; -webkit-appearance:none; appearance:none;
   function viewAyuda() {
     const T = (t, d) => h('div', { style: 'padding:9px 0;border-top:1px solid var(--line)' }, h('b', {}, t), h('div', { class: 'k', style: 'font-size:14px' }, d));
     return [h('div', { class: 'head' }, h('h1', {}, 'Cómo funciona'), h('button', { class: 'help', 'aria-label': 'Cerrar', onclick: () => { S.sheet = null; render(); } }, '✕')),
-      h('section', { class: 'card' }, h('div', { style: 'font-size:15px;line-height:1.55' }, 'De cada sueldo apartas una parte fija. Con el resto pagas tus fijos, y lo que sobra es lo que puedes gastar cada semana. Una vez al mes revisas tus saldos y te digo cómo te fue.')),
-      h('section', { class: 'card' }, h('b', {}, 'Colores'), h('div', { style: 'margin-top:8px;display:grid;gap:8px' }, badge('ok', 'En rango: dentro de 10% de lo planeado'), badge('warn', 'Cerca: hasta 30%'), badge('bad', 'Fuera: más de 30%'))),
+      h('section', { class: 'card' }, h('div', { style: 'font-size:15px;line-height:1.55' }, 'De cada sueldo apartas una parte fija. Con el resto pagas tus fijos, y lo que sobra es lo que puedes gastar cada semana. Al final de cada mes (o cuando quieras) copias tus saldos y te digo cómo te fue.')),
+      h('section', { class: 'card' }, h('b', {}, 'Colores'), h('div', { class: 'leg', style: 'margin:8px 0 10px;font-size:13px' }, h('span', {}, h('i', { style: 'background:var(--ahorro)' }), 'Lo que apartas'), h('span', {}, h('i', { style: 'background:var(--gasto)' }), 'Lo que gastas'), h('span', {}, h('i', { style: 'background:var(--pat)' }), 'Lo que tienes'), h('span', {}, h('i', { style: 'background:var(--bad)' }), 'Deuda o lo que baja')),
+        h('div', { style: 'display:grid;gap:8px' }, badge('ok', 'En rango: dentro de 10% de lo planeado'), badge('warn', 'Cerca: hasta 30%'), badge('bad', 'Fuera: más de 30%'))),
       h('section', { class: 'card', style: 'padding-top:6px' },
         T('Lo que realmente tienes', 'Tus metas más tu colchón, menos lo que debes en tarjetas (sin contar meses sin intereses) y menos lo reservado para pagos no mensuales. Los contadores le dicen patrimonio líquido.'),
         T('Lo que puedes gastar', 'Lo que queda de tu sueldo después de apartar y pagar tus fijos, en promedio por semana. Es igual todas las semanas.'),
         T('Tu colchón', 'El dinero de tus cuentas para gastos. En los meses con 4 pagos baja un poco y en los de 5 se recupera: así tu semana siempre es la misma.'),
         T('Rendimientos', 'Cada día de pago me dices a qué meta fue tu apartado. Así, en una inversión sé cuánto le metiste, y lo demás que cambió su saldo es lo que ganó o perdió con el mercado: no es gasto ni ahorro tuyo, y lo muestro aparte.'),
         T('Pagos no mensuales', 'Un seguro anual de $14,400 cuenta como $1,200 cada mes. Hasta que lo pagas, lo que llevas acumulado se queda en tus cuentas, pero ya está comprometido: lo reservo y no lo cuento como colchón. El mes que lo pagas no se ve como un gasto enorme.'),
-        T('Revisión del mes', 'Una vez al mes copias tus saldos. Con ellos calculo cuánto gastaste de verdad, sin que anotes cada gasto.'),
+        T('Revisión del mes', 'Al final de cada mes copias tus saldos; también puedes actualizarlos cuando quieras con "Actualizar saldos", y todo se suma en el mes. Con ellos calculo cuánto gastaste de verdad, sin que anotes cada gasto.'),
         T('Una sola pregunta', 'Si algo no cuadra (por ejemplo, entró un aguinaldo), te pregunto un monto aproximado. Nada más.'),
         T('Tu historial no cambia', 'Si cambias tu modelo, aplica de hoy en adelante. Cada mes pasado conserva el plan que tenía.'))];
   }
 
-  // ============================================================ demo bar (prototype only)
-  function demoBar() {
-    const mover = (n) => { S.fecha = addDays(S.fecha, n); save('fecha'); render(); };
-    $('#demo').replaceChildren(h('b', {}, 'Prototipo'), h('span', {}, `Fecha: ${corto(S.fecha)} ${S.fecha.slice(0, 4)}`),
-      h('button', { onclick: () => mover(-1) }, '−1 día'), h('button', { onclick: () => mover(1) }, '+1 día'), h('button', { onclick: () => mover(7) }, '+1 semana'),
-      h('button', { onclick: () => { const fin = finMes(S.fecha.slice(0, 7)); S.fecha = S.fecha === fin ? finMes(addDays(fin, 1).slice(0, 7)) : fin; save('fecha'); render(); } }, 'Fin de mes'),
-      h('button', { onclick: () => { reset(); location.reload(); } }, 'Reiniciar'));
-  }
+null
 
   // ============================================================ render
   const TABS = [['hoy', 'Hoy', '<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/>'], ['metas', 'Metas', '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r="1"/>'], ['historial', 'Historial', '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4M8 15l2 2 4-4"/>'], ['modelo', 'Mi modelo', '<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>']];
   function render() {
+    null
     const app = $('#app'), tabs = $('#tabs');
     if (S.novedades) { tabs.style.display = 'none'; app.replaceChildren(...viewNovedades().flat().filter(Boolean)); return; }
     if (S.rev) { tabs.style.display = 'none'; app.replaceChildren(...viewRevision().flat().filter(Boolean)); return; }
@@ -935,7 +913,7 @@ select.in { display:block; width:100%; -webkit-appearance:none; appearance:none;
 if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
 try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
 (() => {
-  const VER = 'v15'; let avisado = false;
+  const VER = 'v16'; let avisado = false;
   async function revisar() {
     if (avisado || !navigator.onLine || location.protocol !== 'https:') return;
     try { const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration(); if (reg) reg.update(); } catch (e) {}
