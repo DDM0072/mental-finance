@@ -65,6 +65,31 @@ select.in { display:block; width:100%; -webkit-appearance:none; appearance:none;
 <nav class="tabs" id="tabs"></nav>
 <div class="toast" id="toast"></div>
 <script>
+// If the app cannot open, say so on screen (instead of a blank page) and let the person save their data.
+(() => { let shown = false;
+  function falla(msg) {
+    if (shown) return; shown = true;
+    if (window.__mfListo) {   // the app is open: a small notice is enough
+      const t = document.createElement('div'); t.setAttribute('role', 'alert'); t.style.cssText = 'position:fixed;left:12px;right:12px;top:calc(10px + env(safe-area-inset-top,0px));z-index:99;background:#d64545;color:#fff;border-radius:12px;padding:10px 12px;font:13px/1.4 -apple-system,sans-serif';
+      t.textContent = 'Algo falló: ' + String(msg).split('\n')[0].slice(0, 160) + ' · Toca para cerrar y mándame una captura.'; t.onclick = () => { t.remove(); shown = false; }; document.body.appendChild(t); return; }
+    const box = document.createElement('div'); box.setAttribute('role', 'alert');
+    box.style.cssText = 'position:fixed;inset:0;z-index:99;overflow:auto;background:#f2f3f5;color:#1a1a1a;font:15px/1.5 -apple-system,BlinkMacSystemFont,sans-serif;padding:calc(24px + env(safe-area-inset-top,0px)) 20px 40px';
+    box.innerHTML = '<h2 style="margin:0 0 8px">La app no pudo abrir</h2><p style="margin:0 0 12px">Tus datos siguen guardados en este teléfono. Descárgalos para no perder nada y mándame una captura de esta pantalla.</p>' +
+      '<pre style="white-space:pre-wrap;background:#fff;border:1px solid #e6e8eb;border-radius:10px;padding:10px;font-size:12px"></pre>' +
+      '<button id="mf-dl" style="width:100%;padding:12px;border-radius:11px;border:0;background:#1a1a1a;color:#fff;font:inherit;margin-top:8px">Descargar mis datos</button>' +
+      '<button id="mf-re" style="width:100%;padding:12px;border-radius:11px;border:1px solid #e6e8eb;background:#fff;font:inherit;margin-top:8px">Reintentar</button>';
+    box.querySelector('pre').textContent = String(msg).slice(0, 600) + '\n' + navigator.userAgent;
+    document.body.appendChild(box);
+    box.querySelector('#mf-re').onclick = () => location.reload();
+    box.querySelector('#mf-dl').onclick = () => { const d = {}; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (/^mf[sr]?\./.test(k)) d[k] = localStorage.getItem(k); }
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify({ app: 'mental-finance', rescate: true, exportado: new Date().toISOString(), data: d }, null, 1)], { type: 'application/json' })); a.download = 'mental-finance-rescate.json'; document.body.appendChild(a); a.click(); };
+  }
+  window.addEventListener('error', (e) => falla((e.message || 'Error') + (e.filename ? ' @' + e.lineno + ':' + e.colno : '') + (e.error && e.error.stack ? '\n' + e.error.stack : '')));
+  window.addEventListener('unhandledrejection', (e) => falla('Promesa: ' + (e.reason && (e.reason.stack || e.reason.message) || e.reason)));
+  window.__mfFalla = falla;
+})();
+</script>
+<script>
 (() => {
   // ============================================================ data
   const SEED = {"modelo": {"sueldo": 0, "frecuencia": "Semanal", "diaPago": 6, "pct": 0.1, "colchonMin": null, "fijos": [], "tarjetas": []}, "metas": [], "pagos": {}, "gastos": [], "cierres": []};
@@ -72,7 +97,7 @@ select.in { display:block; width:100%; -webkit-appearance:none; appearance:none;
   const store = { get: (k, d) => { try { const v = localStorage.getItem(P + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }, set: (k, v) => { try { localStorage.setItem(P + k, JSON.stringify(v)); } catch (e) {} } };
   const clone = (x) => JSON.parse(JSON.stringify(x));
   const VER = 'v11-proto-6';
-  const APP_VER = 'v12';
+  const APP_VER = 'v13';
   function reset() { for (const k of ['modelo', 'metas', 'pagos', 'gastos', 'cierres', 'fecha']) if (SEED[k] !== undefined) store.set(k, clone(SEED[k])); store.set('ver', VER); }
   // a new version never erases what you captured: it only loads the starting data if there is nothing saved ("Reiniciar" still resets on purpose)
   if (store.get('modelo') == null) reset(); else store.set('ver', VER);
@@ -389,7 +414,7 @@ select.in { display:block; width:100%; -webkit-appearance:none; appearance:none;
     const R0 = S.rev, u = R0.base, hoy = today();
     const c = { fecha: hoy, metas: {}, tarjetas: {}, colchon: Number(R0.colchon), msi: msiEn(S.modelo, hoy), prov: provEn(S.modelo, hoy), aport: {} };
     for (const mt of S.metas) if (mt.tipo === 'inversion') c.aport[mt.id] = aportDePagos(mt.id, u.fecha, hoy) + Number((R0.aport || {})[mt.id] || 0);
-    for (const mt of S.metas) { const v = R0.metas[mt.id] === '' || R0.metas[mt.id] == null ? Number(u.metas[mt.id] || 0) : Number(R0.metas[mt.id]); c.metas[mt.id] = v; mt.saldos = mt.saldos.filter((x) => x.fecha !== hoy).concat({ fecha: hoy, saldo: v }); }
+    for (const mt of S.metas) { const v = R0.metas[mt.id] === '' || R0.metas[mt.id] == null ? baseMeta(mt, u) : Number(R0.metas[mt.id]); c.metas[mt.id] = v; mt.saldos = mt.saldos.filter((x) => x.fecha !== hoy).concat({ fecha: hoy, saldo: v }); }
     for (const tj of S.modelo.tarjetas || []) c.tarjetas[tj.id] = R0.tarjetas[tj.id] === '' || R0.tarjetas[tj.id] == null ? Number(u.tarjetas[tj.id] || 0) : Number(R0.tarjetas[tj.id]);
     S.cierres = S.cierres.filter((x) => x.fecha !== hoy).concat(c).sort((a, b) => a.fecha.localeCompare(b.fecha));
     congela(); save('metas'); R0.paso = 4; render(); scrollTo(0, 0);
@@ -402,7 +427,7 @@ select.in { display:block; width:100%; -webkit-appearance:none; appearance:none;
     const demoFill = null;
     const campo = (lab, antes, val, on) => { const i = h('input', { class: 'in', type: 'number', inputmode: 'decimal', value: val, placeholder: money(antes), 'aria-label': lab }); i.addEventListener('input', () => on(i.value)); return h('label', { class: 'fld' }, h('div', { class: 'lab' }, h('span', {}, lab), h('span', {}, `antes ${money(antes)}`)), i); };
     if (paso === 1) return [top, steps, h('div', { class: 'q' }, '¿Cuánto tienes hoy en tus metas?'), h('div', { class: 'note', style: 'margin-top:-6px' }, 'Abre tu banco o tu app de inversión y copia el saldo. Si no cambió, déjalo vacío.'),
-      S.metas.map((mt) => mt.tipo !== 'inversion' ? campo(mt.nombre, u.metas[mt.id] || 0, R0.metas[mt.id] ?? '', (v) => { R0.metas[mt.id] = v; }) : campoInv(mt, u, R0)), demoFill, nav('Siguiente', () => { R0.paso = 2; render(); })];
+      S.metas.map((mt) => mt.tipo !== 'inversion' ? campo(mt.nombre, baseMeta(mt, u), R0.metas[mt.id] ?? '', (v) => { R0.metas[mt.id] = v; }) : campoInv(mt, u, R0)), demoFill, nav('Siguiente', () => { R0.paso = 2; render(); })];
     if (paso === 2) return [top, steps, h('div', { class: 'q' }, '¿Cuánto debes en tus tarjetas?'), h('div', { class: 'note', style: 'margin-top:-6px' }, 'El saldo total que te muestra tu banco, aunque no se pague este mes.'),
       (S.modelo.tarjetas || []).map((tj) => campo(tj.nombre, u.tarjetas[tj.id] || 0, R0.tarjetas[tj.id] ?? '', (v) => { R0.tarjetas[tj.id] = v; })),
       h('div', { class: 'info' }, 'No restes tus meses sin intereses: esos los calculo yo con Mi modelo.'), nav('Siguiente', () => { R0.paso = 3; render(); })];
@@ -422,11 +447,13 @@ select.in { display:block; width:100%; -webkit-appearance:none; appearance:none;
     return [h('div', { class: 'k' }, `Tu ${nomMes(R.c)}`), resultadoCard(R, true), h('button', { class: 'btn pri', style: 'width:100%;margin-top:6px', onclick: () => { S.rev = null; S.tab = 'hoy'; render(); scrollTo(0, 0); } }, 'Listo')];
   }
   const aportDePagos = (id, a, b) => Object.entries(S.pagos).filter(([d]) => d > a && d <= b).reduce((t, [, v]) => t + Number((v.a || {})[id] || 0), 0);
+  // a goal created after the last review: leaving it blank keeps the balance it was created with (not $0)
+  const baseMeta = (mt, u) => u.metas && mt.id in u.metas ? Number(u.metas[mt.id] || 0) : ultimo(mt);
   function campoInv(mt, u, R0) {   // investment goal: balance; what went in comes from the payday taps, only extras are asked -> return shown live
     R0.aport = R0.aport || {};
     const prev = Number(u.metas[mt.id] || 0), dePagos = aportDePagos(mt.id, u.fecha, today()), out = h('div', { class: 'note', style: 'margin-top:4px' });
     const calc = () => { const sv = R0.metas[mt.id], ap = dePagos + Number(R0.aport[mt.id] || 0); if (sv === '' || sv == null) { out.textContent = ''; return; } const rd = Number(sv) - prev - ap; out.textContent = `Rendimiento del mes: ${signed(rd)}${prev ? ` (${(rd < 0 ? '−' : '+')}${Math.abs(rd / prev * 100).toFixed(1)}%)` : ''}`; out.className = 'note ' + (rd >= 0 ? 'ok' : 'bad'); };
-    const i1 = h('input', { class: 'in', type: 'number', inputmode: 'decimal', value: R0.metas[mt.id] ?? '', placeholder: money(prev), 'aria-label': `Saldo de ${mt.nombre}` });
+    const i1 = h('input', { class: 'in', type: 'number', inputmode: 'decimal', value: R0.metas[mt.id] ?? '', placeholder: money(baseMeta(mt, u)), 'aria-label': `Saldo de ${mt.nombre}` });
     const i2 = h('input', { class: 'in', type: 'number', inputmode: 'decimal', value: R0.aport[mt.id] ?? '', placeholder: '$0', 'aria-label': `Algo más que metiste o sacaste de ${mt.nombre}` });
     i1.addEventListener('input', () => { R0.metas[mt.id] = i1.value; calc(); }); i2.addEventListener('input', () => { R0.aport[mt.id] = i2.value; calc(); });
     setTimeout(calc, 0);
@@ -739,13 +766,14 @@ select.in { display:block; width:100%; -webkit-appearance:none; appearance:none;
   if (esV10(S)) migraTelefono();
   congela();
   render();
+  window.__mfListo = true;
 })();
 </script>
 <script>
 if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
 try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
 (() => {
-  const VER = 'v12'; let avisado = false;
+  const VER = 'v13'; let avisado = false;
   async function revisar() {
     if (avisado || !navigator.onLine || location.protocol !== 'https:') return;
     try { const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration(); if (reg) reg.update(); } catch (e) {}
