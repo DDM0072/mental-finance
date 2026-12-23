@@ -97,12 +97,12 @@ select.in { display:block; width:100%; -webkit-appearance:none; appearance:none;
   const store = { get: (k, d) => { try { const v = localStorage.getItem(P + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }, set: (k, v) => { try { localStorage.setItem(P + k, JSON.stringify(v)); } catch (e) {} } };
   const clone = (x) => JSON.parse(JSON.stringify(x));
   const VER = 'v11-proto-6';
-  const APP_VER = 'v13';
+  const APP_VER = 'v14';
   function reset() { for (const k of ['modelo', 'metas', 'pagos', 'gastos', 'cierres', 'fecha']) if (SEED[k] !== undefined) store.set(k, clone(SEED[k])); store.set('ver', VER); }
   // a new version never erases what you captured: it only loads the starting data if there is nothing saved ("Reiniciar" still resets on purpose)
   if (store.get('modelo') == null) reset(); else store.set('ver', VER);
   const S = { modelo: store.get('modelo'), metas: store.get('metas'), pagos: store.get('pagos'), gastos: store.get('gastos'), cierres: store.get('cierres'), fecha: store.get('fecha'),
-    tab: 'hoy', borrador: null, abierto: null, mopen: null, hsel: 'pat', sheet: null, rev: null, verGastos: false, novedades: store.get('novedades', false), importa: null };
+    tab: 'hoy', declarar: null, borrador: null, abierto: null, mopen: null, hsel: 'pat', sheet: null, rev: null, verGastos: false, novedades: store.get('novedades', false), importa: null };
   const save = (k) => store.set(k, S[k]);
 
   // ============================================================ dates and money
@@ -193,12 +193,32 @@ select.in { display:block; width:100%; -webkit-appearance:none; appearance:none;
     let rend = 0, hayInv = false;
     for (const mt of S.metas) if (mt.tipo === 'inversion' && c.aport && c.aport[mt.id] != null && p.metas[mt.id] != null) { hayInv = true; rend += Number(c.metas[mt.id] || 0) - Number(p.metas[mt.id] || 0) - Number(c.aport[mt.id] || 0); }
     const gasto = t.ing + ev - t.fij - (dTienes - rend);
-    const raro = !c.evento && !c.eventoNo && (gasto < -200 || gasto > 2 * Math.max(1, t.flexPlan));   // spending below zero is impossible: always ask
+    const raro = !c.evento && (gasto < -200 || (!c.eventoNo && gasto > 2 * Math.max(1, t.flexPlan)));   // spending below zero is impossible: it keeps asking until an amount explains it
     const rAp = rango(apReal, t.apPlan), rGa = rango(Math.max(0, gasto), t.flexPlan, true), rCo = libre(c) >= t.min ? 'ok' : libre(c) >= t.min * 0.7 ? 'warn' : 'bad';
     const global = raro ? 'ask' : [rAp, rGa, rCo].sort((a, b) => PEOR[b] - PEOR[a])[0];
     const difMetas = dMetas - apReal - rend;
     return { p, c, t, dias, apReal, rend, hayInv, dMetas, dCol, dDeuda, dProv, dTienes, ev, gasto, gastoSem: gasto / dias * 7, planSem: t.flexPlan / dias * 7, raro, rAp, rGa, rCo, global, difMetas, coinciden: Math.abs(difMetas) <= Math.max(300, 0.15 * apReal) };
   }
+
+  // ONE RESULT PER MONTH: every capture inside a month adds up into that month (from the last capture of the previous month to the latest one)
+  function grupos() {
+    const cs = S.cierres, out = []; let ia = 0;
+    for (let i = 1; i < cs.length; i++) if (i === cs.length - 1 || mesDe(cs[i + 1]) !== mesDe(cs[i])) { out.push({ ia, ib: i }); ia = i; }
+    return out;
+  }
+  function resMes(g) {
+    const sub = []; for (let i = g.ia + 1; i <= g.ib; i++) sub.push(resultado(i));
+    if (sub.length === 1) return sub[0];
+    const S2 = (k) => sub.reduce((a, R) => a + R[k], 0), p = S.cierres[g.ia], c = S.cierres[g.ib], last = sub.at(-1);
+    const t = { ing: 0, fij: 0, flexPlan: 0, apPlan: 0, min: last.t.min }; for (const R of sub) { t.ing += R.t.ing; t.fij += R.t.fij; t.flexPlan += R.t.flexPlan; t.apPlan += R.t.apPlan; }
+    const dias = S2('dias'), apReal = S2('apReal'), rend = S2('rend'), gasto = S2('gasto'), difMetas = S2('difMetas'), subRaro = sub.find((R) => R.raro) || null;
+    const rAp = rango(apReal, t.apPlan), rGa = rango(Math.max(0, gasto), t.flexPlan, true), rCo = libre(c) >= t.min ? 'ok' : libre(c) >= t.min * 0.7 ? 'warn' : 'bad';
+    const evs = sub.filter((R) => R.c.evento);
+    return { p, c, t, dias, apReal, rend, hayInv: sub.some((R) => R.hayInv), dMetas: sum(c.metas) - sum(p.metas), dCol: c.colchon - p.colchon, dDeuda: deudaDe(c) - deudaDe(p), dProv: provDe(c) - provDe(p), dTienes: tienes(c) - tienes(p),
+      ev: S2('ev'), evs, gasto, gastoSem: gasto / dias * 7, planSem: t.flexPlan / dias * 7, raro: !!subRaro, subRaro, rAp, rGa, rCo, global: subRaro ? 'ask' : [rAp, rGa, rCo].sort((a, b) => PEOR[b] - PEOR[a])[0], difMetas, coinciden: Math.abs(difMetas) <= Math.max(300, 0.15 * apReal), capturas: sub.length };
+  }
+  const resultadosMes = () => grupos().map(resMes);
+  const ultimoMes = () => { const g = grupos(); return g.length ? resMes(g.at(-1)) : null; };
 
   // ============================================================ tiny DOM helpers
   { const ap = Element.prototype.append; Element.prototype.append = function (...k) { return ap.apply(this, k.filter((x) => x != null && x !== false)); }; }   // never print "null"
@@ -372,9 +392,9 @@ select.in { display:block; width:100%; -webkit-appearance:none; appearance:none;
         h('button', { class: 'btn pri', style: 'width:100%', onclick: abrirRevision }, 'Empezar revisión'));
     }
     if (n >= 2) {
-      const R = resultado(n - 1);
+      const R = ultimoMes();
       if (pend) card.append(h('div', { style: 'height:14px' }));
-      card.append(...[h('div', { class: 'k' }, `Cómo te fue en ${nomMes(R.c)}`), h('div', { style: 'margin:6px 0 8px' }, badge(R.global)), R.raro ? preguntaEvento(R) : null, filasResultado(R),
+      card.append(...[h('div', { class: 'k' }, `Cómo te fue en ${nomMes(R.c)}`), h('div', { style: 'margin:6px 0 8px' }, badge(R.global)), R.raro ? preguntaEvento(R.subRaro || R, R.capturas > 1) : null, filasResultado(R), eventoManual(R),
         h('button', { class: 'btn link', onclick: () => { S.tab = 'historial'; S.abierto = R.c.fecha; render(); scrollTo(0, 0); } }, 'Ver el detalle en Historial ›')].filter(Boolean));
     }
     if (!pend) { const ym = today().slice(0, 7); card.append(h('div', { class: 'note' }, `Tu revisión de ${mesN(ym)}: el ${largo(finMes(ym))} o en los días siguientes.`), botonAvance()); }
@@ -443,7 +463,7 @@ select.in { display:block; width:100%; -webkit-appearance:none; appearance:none;
     }
     if (S.cierres.length < 2) return [h('section', { class: 'card' }, h('div', { class: 'q' }, 'Listo: ya tienes tu punto de partida'), h('div', { class: 'note' }, `Lo que realmente tienes hoy: ${money(tienes(S.cierres[0]))}. En tu próxima revisión te digo cómo te fue.`)),
       h('button', { class: 'btn pri', style: 'width:100%;margin-top:6px', onclick: () => { S.rev = null; S.tab = 'hoy'; render(); scrollTo(0, 0); } }, 'Listo')];
-    const R = resultado(S.cierres.length - 1);
+    const R = ultimoMes();
     return [h('div', { class: 'k' }, `Tu ${nomMes(R.c)}`), resultadoCard(R, true), h('button', { class: 'btn pri', style: 'width:100%;margin-top:6px', onclick: () => { S.rev = null; S.tab = 'hoy'; render(); scrollTo(0, 0); } }, 'Listo')];
   }
   const aportDePagos = (id, a, b) => Object.entries(S.pagos).filter(([d]) => d > a && d <= b).reduce((t, [, v]) => t + Number((v.a || {})[id] || 0), 0);
@@ -462,30 +482,44 @@ select.in { display:block; width:100%; -webkit-appearance:none; appearance:none;
       h('div', { class: 'note', style: 'margin:0 0 6px' }, dePagos ? `Le aportaste ${money(dePagos)} de tus apartados (lo marcaste cada día de pago).` : 'Ningún apartado de este mes fue a esta meta.'),
       h('label', { class: 'fld', style: 'margin:0' }, h('div', { class: 'lab' }, h('span', {}, '¿Metiste o sacaste algo más?'), h('span', {}, 'vacío si no; si sacaste, en negativo')), i2), out);
   }
-  function preguntaEvento(R) {
+  function preguntaEvento(R, cual) {   // cual: say which capture of the month it is about
     const c = R.c, neg = R.gasto < 0;
     const iE = h('input', { class: 'in', type: 'number', inputmode: 'decimal', placeholder: '$0', 'aria-label': 'Cuánto entró fuera de lo normal', id: 'ev-entro' });
     const iS = h('input', { class: 'in', type: 'number', inputmode: 'decimal', placeholder: '$0', 'aria-label': 'Cuánto salió a otra cuenta', id: 'ev-salio' });
     const err = h('div', { class: 'err', 'aria-live': 'polite' });
     const ok = () => { const e = Number(iE.value || 0), s = Number(iS.value || 0); if (!(e > 0 || s > 0)) { err.textContent = 'Escribe un monto aproximado, o toca "No, nada".'; iE.focus(); return; } c.evento = { entro: e, salio: s }; save('cierres'); toast('Anotado. Recalculé tu mes sin ese dinero.'); render(); };
-    return h('div', { class: 'ask', id: 'pregunta' }, h('b', {}, neg ? 'Tus saldos crecieron más de lo que ganaste.' : 'Te salió más del doble de lo planeado.'),
-      h('div', { style: 'font-size:14px;margin:4px 0 8px' }, neg ? '¿Entró algo fuera de lo normal, como un aguinaldo o un bono? Solo un monto aproximado.' : '¿Parte de eso no fue gasto, como dinero que mandaste a otra cuenta?'),
+    return h('div', { class: 'ask', id: 'pregunta' }, cual ? h('div', { class: 'k', style: 'margin-bottom:2px' }, `Sobre tu captura del ${largo(c.fecha)}`) : null, h('b', {}, neg ? 'Tus saldos crecieron más de lo que ganaste.' : 'Te salió más del doble de lo planeado.'),
+      h('div', { style: 'font-size:14px;margin:4px 0 8px' }, neg && c.eventoNo ? 'Dijiste que no entró nada, pero así el gasto sale negativo, y eso no puede ser. ¿Entró dinero que antes no tenías contado (un aguinaldo, un bono, un saldo que no anotaste en tu revisión anterior)? Escribe cuánto.' : neg ? '¿Entró algo fuera de lo normal, como un aguinaldo o un bono? Solo un monto aproximado.' : '¿Parte de eso no fue gasto, como dinero que mandaste a otra cuenta?'),
       h('div', { class: 'row' }, h('label', { class: 'fld', style: 'margin:0' }, h('div', { class: 'k' }, 'Entró'), iE), h('label', { class: 'fld', style: 'margin:0' }, h('div', { class: 'k' }, 'Salió a otra cuenta'), iS)), err,
       h('div', { class: 'row', style: 'margin-top:10px' }, h('button', { class: 'btn pri', onclick: ok }, 'Guardar'), h('button', { class: 'btn', onclick: () => { c.eventoNo = true; save('cierres'); render(); } }, neg ? 'No, nada' : 'Todo fue gasto')));
+  }
+  // optional: declare money out of the ordinary even when the numbers did not look odd (an aguinaldo that got mixed with other things). It goes on the month's latest capture.
+  function eventoManual(R) {
+    if (R.raro) return null;
+    const c = R.c, abierto = S.declarar === c.fecha, ev = c.evento || {};
+    if (!abierto) return h('button', { class: 'btn link', style: 'display:block;font-size:14px', onclick: () => { S.declarar = c.fecha; render(); } },
+      c.evento ? `Dinero fuera de lo normal: ${c.evento.entro ? `entró ${money(c.evento.entro)}` : ''}${c.evento.entro && c.evento.salio ? ', ' : ''}${c.evento.salio ? `salió ${money(c.evento.salio)}` : ''} · Cambiar ›` : '¿Entró o salió algo fuera de lo normal este mes? ›');
+    const iE = h('input', { class: 'in', type: 'number', inputmode: 'decimal', placeholder: '$0', value: ev.entro || '', 'aria-label': 'Cuánto entró fuera de lo normal' });
+    const iS = h('input', { class: 'in', type: 'number', inputmode: 'decimal', placeholder: '$0', value: ev.salio || '', 'aria-label': 'Cuánto salió a otra cuenta' });
+    const guarda = () => { const e = Number(iE.value || 0), x = Number(iS.value || 0); if (e > 0 || x > 0) { c.evento = { entro: e, salio: x }; delete c.eventoNo; } else delete c.evento; save('cierres'); S.declarar = null; toast(e > 0 || x > 0 ? 'Anotado. Recalculé tu mes sin ese dinero.' : 'Listo.'); render(); };
+    return h('div', { class: 'ask', id: 'declarar' }, h('b', {}, 'Dinero fuera de lo normal'),
+      h('div', { style: 'font-size:14px;margin:4px 0 8px' }, 'Lo que entró y no es tu sueldo (aguinaldo, bono, un regalo), o lo que mandaste a otra cuenta que no está en tu app. Solo un monto aproximado.'),
+      h('div', { class: 'row' }, h('label', { class: 'fld', style: 'margin:0' }, h('div', { class: 'k' }, 'Entró'), iE), h('label', { class: 'fld', style: 'margin:0' }, h('div', { class: 'k' }, 'Salió a otra cuenta'), iS)),
+      h('div', { class: 'row', style: 'margin-top:10px' }, h('button', { class: 'btn pri', onclick: guarda }, 'Guardar'), h('button', { class: 'btn', onclick: () => { S.declarar = null; render(); } }, 'Cancelar')));
   }
   function resultadoCard(R, grande) {
     const box = h('section', { class: 'card' }, h('div', { style: 'margin-bottom:4px' }, badge(R.global)),
       h('div', { style: 'font-size:15px;margin:6px 0 0' }, 'Lo que realmente tienes ', R.dTienes >= 0 ? 'creció ' : 'bajó ', h('b', {}, money(Math.abs(R.dTienes))), '.'),
       h('div', { class: 'note', style: 'margin-top:2px' }, `Tu plan para el mes: apartar ${money(R.t.apPlan)}.`), cascada(R));
-    if (R.raro) box.append(preguntaEvento(R));
+    if (R.raro) box.append(preguntaEvento(R.subRaro || R, R.capturas > 1)); else box.append(eventoManual(R));
     box.append(filasResultado(R));
-    if (R.c.evento) box.append(h('div', { class: 'note' }, `Saqué del cálculo ${R.c.evento.entro ? `${money(R.c.evento.entro)} que entró` : ''}${R.c.evento.entro && R.c.evento.salio ? ' y ' : ''}${R.c.evento.salio ? `${money(R.c.evento.salio)} que salió a otra cuenta` : ''}. `, h('button', { class: 'btn link', style: 'display:inline;padding:0', onclick: () => { delete R.c.evento; save('cierres'); render(); } }, 'Quitar')));
     return box;
   }
 
   // ============================================================ Metas
+  const porMes = (saldos) => { const m = new Map(); for (const x of saldos) m.set(mesDe(x), x.saldo); return [...m.values()]; };   // last balance of each month
   function viewMetas() {
-    const fechas = S.cierres.map((c) => c.fecha), total = (f) => S.metas.reduce((a, mt) => a + (saldoEn(mt, f) || 0), 0);
+    const fins = grupos().map((g) => S.cierres[g.ib]), c0 = S.cierres[0], fechas = (c0 && (!fins.length || mesDe(c0) !== mesDe(fins[0])) ? [c0] : []).concat(fins).map((c) => c.fecha), total = (f) => S.metas.reduce((a, mt) => a + (saldoEn(mt, f) || 0), 0);
     const tot = S.metas.reduce((a, mt) => a + ultimo(mt), 0), serie = fechas.map(total);
     const mesCambio = serie.length > 1 ? serie.at(-1) - serie.at(-2) : 0, anio = serie.length > 1 ? serie.at(-1) - serie[Math.max(0, serie.length - 13)] : 0;
     const out = [h('div', { class: 'head' }, h('h1', {}, 'Metas'), helpBtn()),
@@ -494,7 +528,7 @@ select.in { display:block; width:100%; -webkit-appearance:none; appearance:none;
         h('div', { style: 'font-size:13px;margin-top:2px' }, h('span', { class: mesCambio >= 0 ? 'ok' : 'bad' }, signed(mesCambio)), h('span', { class: 'k' }, ' último mes · '), h('span', { class: anio >= 0 ? 'ok' : 'bad' }, signed(anio)), h('span', { class: 'k' }, ' en el año')))];
     const COL = ['var(--blue)', '#1D9E75', '#7F77DD', '#D85A30', '#D4537E', '#BA7517'];
     S.metas.forEach((mt, k) => {
-      const ss = mt.saldos.map((x) => x.saldo), u = ultimo(mt), d = ss.length > 1 ? ss.at(-1) - ss.at(-2) : 0, col = COL[k % COL.length];
+      const ss = porMes(mt.saldos), u = ultimo(mt), d = ss.length > 1 ? ss.at(-1) - ss.at(-2) : 0, col = COL[k % COL.length];
       const card = h('section', { class: 'card', style: 'cursor:pointer', onclick: () => { S.sheet = { tipo: 'meta', id: mt.id }; render(); } },
         h('div', { class: 'mcard' }, h('div', {}, h('div', { class: 'nm' }, mt.nombre), h('div', { class: 'mid' }, money(u))), spark(ss, col, 100, 36)));
       if (mt.objetivo) card.append(h('div', { class: 'bar', style: 'height:7px;margin-top:8px' }, h('i', { style: `width:${Math.min(100, u / mt.objetivo * 100).toFixed(1)}%;background:${col}` })));
@@ -554,18 +588,18 @@ select.in { display:block; width:100%; -webkit-appearance:none; appearance:none;
   function viewHistorial() {
     const cs = S.cierres, out = [h('div', { class: 'head' }, h('h1', {}, 'Historial'), helpBtn())];
     if (cs.length < 2) { out.push(h('section', { class: 'card' }, h('div', { class: 'note' }, 'Tu historial aparece después de tu primera revisión mensual.'))); return out; }
-    const Rs = cs.slice(1).map((_, k) => resultado(k + 1)), sel = S.hsel;
+    const Rs = resultadosMes(), sel = S.hsel, fin = Rs.map((R) => R.c);   // one point per month: its latest capture
     const seg = h('div', { class: 'seg', role: 'group', 'aria-label': 'Gráfica' }, [['pat', 'Lo que tienes'], ['gasto', 'Gasto'], ['col', 'Colchón']].map(([k, t]) => h('button', { 'aria-pressed': String(sel === k), onclick: () => { S.hsel = k; render(); } }, t)));
     const card = h('section', { class: 'card' }, seg);
     if (sel === 'pat') { const v = tienes(cs.at(-1)), d = v - tienes(cs[0]);
       card.append(h('div', { style: 'display:flex;align-items:baseline;gap:8px' }, h('span', { class: 'mid' }, money(v)), h('span', { class: d >= 0 ? 'ok' : 'bad', style: 'font-size:13px' }, `${signed(d)} desde ${mesN(cs[0].fecha.slice(0, 7))}`)),
-        lineChart(cs.map((c) => ({ lab: MC[+mesDe(c).slice(5, 7) - 1], v: tienes(c) })), { label: 'Lo que realmente tienes al cierre de cada mes' })); }
+        lineChart(fin.map((c) => ({ lab: MC[+mesDe(c).slice(5, 7) - 1], v: tienes(c) })), { label: 'Lo que realmente tienes al cierre de cada mes' })); }
     if (sel === 'gasto') { const ok = Rs.filter((R) => !R.raro), ref = plan(S.modelo, today().slice(0, 7)).flexSem, u = ok.at(-1);
       card.append(h('div', { style: 'display:flex;align-items:baseline;gap:8px' }, h('span', { class: 'mid' }, u ? `~${money(u.gastoSem)}/sem` : '—'), h('span', { class: 'k' }, u ? `en ${mesN(mesDe(u.c))} · referencia ${money(ref)}` : '')),
         barChart(ok.map((R) => ({ lab: MC[+mesDe(R.c).slice(5, 7) - 1], v: R.gastoSem })), ref)); }
     if (sel === 'col') { const u = cs.at(-1), min = (cs.at(-1).congelado || {}).min || plan(S.modelo, today().slice(0, 7)).min;
       card.append(h('div', { style: 'display:flex;align-items:baseline;gap:8px' }, h('span', { class: 'mid' }, money(libre(u))), h('span', { class: 'k' }, `libre · mínimo ${money(min)}`)),
-        lineChart(cs.map((c) => ({ lab: MC[+mesDe(c).slice(5, 7) - 1], v: libre(c) })), { ref: min, refTxt: 'mínimo', label: 'Tu colchón libre al cierre de cada mes contra el mínimo' }),
+        lineChart(fin.map((c) => ({ lab: MC[+mesDe(c).slice(5, 7) - 1], v: libre(c) })), { ref: min, refTxt: 'mínimo', label: 'Tu colchón libre al cierre de cada mes contra el mínimo' }),
         provDe(u) > 0.5 ? h('div', { class: 'note' }, `Sin contar ${money(provDe(u))} reservados para pagos no mensuales.`) : null); }
     out.push(card, h('div', { class: 'k', style: 'margin:14px 4px 6px' }, 'Tus meses'));
     Rs.slice().reverse().forEach((R) => {
@@ -576,13 +610,14 @@ select.in { display:block; width:100%; -webkit-appearance:none; appearance:none;
           h('span', { class: R.dTienes >= 0 ? 'ok' : 'bad' }, signed(R.dTienes)), h('span', { class: 'faint' }, abierto ? '▴' : '▾')));
       if (abierto) {
         c.append(h('div', { style: 'margin-top:10px' }, cascada(R)));
-        if (R.raro) c.append(preguntaEvento(R));
+        if (R.raro) c.append(preguntaEvento(R.subRaro || R, R.capturas > 1)); else c.append(eventoManual(R));
         c.append(h('div', { class: 'lines' },
           h('div', {}, h('span', {}, '¿Coinciden tus saldos?'), h('span', {}, R.coinciden ? '✓ Sí' : `Diferencia de ${money(Math.abs(R.difMetas))}`)),
           h('div', {}, h('span', {}, 'Tus tarjetas'), h('span', {}, `${money(deudaDe(R.c))} · ${R.dDeuda > 0 ? 'subió' : 'bajó'} ${money(Math.abs(R.dDeuda))}`)),
           h('div', {}, h('span', {}, 'Tu colchón libre'), h('span', {}, `${money(libre(R.c))} · ${libre(R.c) - libre(R.p) >= 0 ? 'subió' : 'bajó'} ${money(Math.abs(libre(R.c) - libre(R.p)))}`)),
           provDe(R.c) > 0.5 || provDe(R.p) > 0.5 ? h('div', {}, h('span', {}, 'Reservado para pagos no mensuales'), h('span', {}, `${money(provDe(R.c))} · ${R.dProv >= 0 ? 'subió' : 'bajó'} ${money(Math.abs(R.dProv))}`)) : null,
-          R.c.evento ? h('div', {}, h('span', {}, 'Dinero extraordinario'), h('span', {}, signed(R.ev))) : null));
+          R.ev ? h('div', {}, h('span', {}, 'Dinero extraordinario'), h('span', {}, signed(R.ev))) : null,
+          R.capturas > 1 ? h('div', {}, h('span', {}, 'Capturas de saldos este mes'), h('span', {}, String(R.capturas))) : null));
       }
       out.push(c);
     });
@@ -773,7 +808,7 @@ select.in { display:block; width:100%; -webkit-appearance:none; appearance:none;
 if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
 try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
 (() => {
-  const VER = 'v13'; let avisado = false;
+  const VER = 'v14'; let avisado = false;
   async function revisar() {
     if (avisado || !navigator.onLine || location.protocol !== 'https:') return;
     try { const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration(); if (reg) reg.update(); } catch (e) {}
@@ -788,9 +823,9 @@ try { if (navigator.storage && navigator.storage.persist) navigator.storage.pers
     const t = document.createElement('span'); t.textContent = 'Hay una versión nueva de la app (' + nueva + ').';
     const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Actualizar';
     b.onclick = async () => { b.disabled = true; b.textContent = 'Actualizando…';
-      try { const ks = await caches.keys(); await Promise.all(ks.map((k) => caches.delete(k))); } catch (e) {}
-      try { const reg = await navigator.serviceWorker.getRegistration(); if (reg) await reg.update(); } catch (e) {}
-      location.reload(); };
+      let listo = false; const recarga = () => { if (!listo) { listo = true; location.reload(); } };
+      try { navigator.serviceWorker.addEventListener('controllerchange', recarga); const reg = await navigator.serviceWorker.getRegistration(); if (reg) await reg.update(); } catch (e) { b.disabled = false; b.textContent = 'Sin conexión. Reintentar'; return; }
+      setTimeout(recarga, 4000); };
     bar.append(t, b); document.body.append(bar);
   }
   window.addEventListener('load', revisar);
