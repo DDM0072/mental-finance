@@ -1,6 +1,6 @@
 # Mental Finance
 
-App web para trabajar por objetivos: plan semanal, día de pago, metas por saldo y cierre del mes.
+App web para trabajar por objetivos: cuánto apartar cada día de pago, cuánto puedes gastar a la semana y una revisión de saldos al mes.
 
 - Funciona sin conexión una vez instalada.
 - Los datos se guardan solo en el dispositivo (no en este repositorio). Usa **Mi modelo → Respaldo** para exportarlos.
