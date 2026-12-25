@@ -129,11 +129,11 @@ select.in { display:block; width:100%; -webkit-appearance:none; appearance:none;
   const store = { get: (k, d) => { try { const v = localStorage.getItem(P + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }, set: (k, v) => { try { localStorage.setItem(P + k, JSON.stringify(v)); } catch (e) {} } };
   const clone = (x) => JSON.parse(JSON.stringify(x));
   const VER = 'proto';
-  const APP_VER = 'v17';
-  function reset() { for (const k of ['modelo', 'metas', 'pagos', 'gastos', 'cierres', 'fecha']) if (SEED[k] !== undefined) store.set(k, clone(SEED[k])); store.set('ver', VER); }
+  const APP_VER = 'v18';
+  function reset() { for (const k of ['modelo', 'metas', 'pagos', 'gastos', 'cierres', 'fecha']) if (SEED[k] !== undefined) store.set(k, clone(SEED[k])); store.set('adelantos', {}); store.set('ver', VER); }
   // a new version never erases what you captured: it only loads the starting data if there is nothing saved ("Reiniciar" still resets on purpose)
   if (store.get('modelo') == null) reset(); else store.set('ver', VER);
-  const S = { modelo: store.get('modelo'), metas: store.get('metas'), pagos: store.get('pagos'), gastos: store.get('gastos'), cierres: store.get('cierres'), fecha: store.get('fecha'),
+  const S = { modelo: store.get('modelo'), metas: store.get('metas'), pagos: store.get('pagos'), gastos: store.get('gastos'), cierres: store.get('cierres'), fecha: store.get('fecha'), adelantos: store.get('adelantos', {}) || {},
     tab: 'hoy', declarar: null, borrador: null, abierto: null, mopen: null, hsel: 'pat', sheet: null, rev: null, verGastos: false, novedades: store.get('novedades', false), importa: null };
   const save = (k) => store.set(k, S[k]);
 
@@ -202,12 +202,14 @@ select.in { display:block; width:100%; -webkit-appearance:none; appearance:none;
     const t = { ing: 0, fij: 0, flexPlan: 0, apPlan: 0, pagos: 0 };
     for (let d = addDays(a, 1); d <= b; d = addDays(d, 1)) { const p = plan(m, d.slice(0, 7)), n = dim(d.slice(0, 7)); t.fij += p.fij / n; t.flexPlan += p.flexSem / 7; }
     const ps = diasDePago(m, a, b); t.pagos = ps.length; t.ing = ps.length * Number(m.sueldo || 0); t.apPlan = ps.length * plan(m, b.slice(0, 7)).apartado;
-    t.min = plan(m, b.slice(0, 7)).min; t.desde = a; return t;
+    t.min = plan(m, b.slice(0, 7)).min; t.desde = a; t.dProv = provEn(m, b) - provEn(m, a); return t;   // dProv: how much the reserve should grow with this model
   }
   function congela() {
     for (const c of S.cierres) if (c.prov == null) c.prov = provEn(S.modelo, c.fecha);
     for (const c of S.cierres) if (c.msi == null) c.msi = msiEn(S.modelo, c.fecha);
-    for (let i = 1; i < S.cierres.length; i++) { const c = S.cierres[i]; if (!c.congelado || c.congelado.desde !== S.cierres[i - 1].fecha) c.congelado = tramoVivo(S.modelo, S.cierres[i - 1].fecha, c.fecha); }
+    for (let i = 1; i < S.cierres.length; i++) { const c = S.cierres[i], p = S.cierres[i - 1]; if (!c.congelado || c.congelado.desde !== p.fecha) c.congelado = tramoVivo(S.modelo, p.fecha, c.fecha);
+      // closes frozen before v18 have no dProv: take it from today's model only if they were frozen with (almost) that same model
+      if (c.congelado.dProv == null) { const tv = tramoVivo(S.modelo, p.fecha, c.fecha); c.congelado.dProv = Math.abs(tv.fij - c.congelado.fij) <= Math.max(1, 0.01 * c.congelado.fij) ? tv.dProv : provDe(c) - provDe(p); } }
     save('cierres');
   }
   const mesDe = (c) => +c.fecha.slice(8) <= 7 ? prevYm(c.fecha.slice(0, 7)) : c.fecha.slice(0, 7);   // a review made in the first days belongs to the month that ended
@@ -224,12 +226,17 @@ select.in { display:block; width:100%; -webkit-appearance:none; appearance:none;
     // RENDIMIENTOS: for investment goals, change in balance minus what you put in (or took out) = market result, kept out of spending
     let rend = 0, hayInv = false;
     for (const mt of S.metas) if (mt.tipo === 'inversion' && c.aport && c.aport[mt.id] != null && p.metas[mt.id] != null) { hayInv = true; rend += Number(c.metas[mt.id] || 0) - Number(p.metas[mt.id] || 0) - Number(c.aport[mt.id] || 0); }
-    const gasto = t.ing + ev - t.fij - (dTienes - rend);
-    const raro = !c.evento && (gasto < -200 || (!c.eventoNo && gasto > 2 * Math.max(1, t.flexPlan)));   // spending below zero is impossible: it keeps asking until an amount explains it
+    // AJUSTE: the reserve moved more (or less) than this model expects because you changed your fixed costs: that is not spending
+    const ajuste = t.dProv != null ? dProv - t.dProv : 0;
+    // a payday that arrived early counts on the day it arrived, not twice
+    let ing = t.ing; const sueldo = t.pagos ? t.ing / t.pagos : Number(S.modelo.sueldo || 0);
+    for (const [d, e] of Object.entries(S.adelantos || {})) { if (e > p.fecha && e <= c.fecha && d > c.fecha) ing += sueldo; if (d > p.fecha && d <= c.fecha && e <= p.fecha) ing -= sueldo; }
+    const gasto = ing + ev - t.fij - (dTienes + ajuste - rend);
+    const raro = !c.evento && (gasto < -200 || (!c.eventoNo && gasto > 2 * Math.max(1, t.flexPlan)));
     const rAp = rango(apReal, t.apPlan), rGa = rango(Math.max(0, gasto), t.flexPlan, true), rCo = libre(c) >= t.min ? 'ok' : libre(c) >= t.min * 0.7 ? 'warn' : 'bad';
     const global = raro ? 'ask' : [rAp, rGa, rCo].sort((a, b) => PEOR[b] - PEOR[a])[0];
     const difMetas = dMetas - apReal - rend;
-    return { p, c, t, dias, apReal, rend, hayInv, dMetas, dCol, dDeuda, dProv, dTienes, ev, gasto, gastoSem: gasto / dias * 7, planSem: t.flexPlan / dias * 7, raro, rAp, rGa, rCo, global, difMetas, coinciden: Math.abs(difMetas) <= Math.max(300, 0.15 * apReal) };
+    return { p, c, t, ing, ajuste, dias, apReal, rend, hayInv, dMetas, dCol, dDeuda, dProv, dTienes, ev, gasto, gastoSem: gasto / dias * 7, planSem: t.flexPlan / dias * 7, raro, rAp, rGa, rCo, global, difMetas, coinciden: Math.abs(difMetas) <= Math.max(300, 0.15 * apReal) };
   }
 
   // ONE RESULT PER MONTH: every capture inside a month adds up into that month (from the last capture of the previous month to the latest one)
@@ -240,14 +247,15 @@ select.in { display:block; width:100%; -webkit-appearance:none; appearance:none;
   }
   function resMes(g) {
     const sub = []; for (let i = g.ia + 1; i <= g.ib; i++) sub.push(resultado(i));
-    if (sub.length === 1) return sub[0];
     const S2 = (k) => sub.reduce((a, R) => a + R[k], 0), p = S.cierres[g.ia], c = S.cierres[g.ib], last = sub.at(-1);
-    const t = { ing: 0, fij: 0, flexPlan: 0, apPlan: 0, min: last.t.min }; for (const R of sub) { t.ing += R.t.ing; t.fij += R.t.fij; t.flexPlan += R.t.flexPlan; t.apPlan += R.t.apPlan; }
-    const dias = S2('dias'), apReal = S2('apReal'), rend = S2('rend'), gasto = S2('gasto'), difMetas = S2('difMetas'), subRaro = sub.find((R) => R.raro) || null;
+    const t = { ing: 0, fij: 0, flexPlan: 0, apPlan: 0, min: last.t.min }; for (const R of sub) { t.ing += R.ing; t.fij += R.t.fij; t.flexPlan += R.t.flexPlan; t.apPlan += R.t.apPlan; }
+    const dias = S2('dias'), apReal = S2('apReal'), rend = S2('rend'), gasto = S2('gasto'), difMetas = S2('difMetas'), ajuste = S2('ajuste');
+    const cs = sub.map((R) => R.c), evs = cs.filter((x) => x.evento), eventoNo = cs.some((x) => x.eventoNo);
+    // the month is judged as a whole; once you answer about it (an amount or "todo fue gasto") it does not ask again, except spending below zero, which is impossible
+    const raro = !evs.length && (gasto < -200 || (!eventoNo && gasto > 2 * Math.max(1, t.flexPlan)));
     const rAp = rango(apReal, t.apPlan), rGa = rango(Math.max(0, gasto), t.flexPlan, true), rCo = libre(c) >= t.min ? 'ok' : libre(c) >= t.min * 0.7 ? 'warn' : 'bad';
-    const evs = sub.filter((R) => R.c.evento);
-    return { p, c, t, dias, apReal, rend, hayInv: sub.some((R) => R.hayInv), dMetas: sum(c.metas) - sum(p.metas), dCol: c.colchon - p.colchon, dDeuda: deudaDe(c) - deudaDe(p), dProv: provDe(c) - provDe(p), dTienes: tienes(c) - tienes(p),
-      ev: S2('ev'), evs, gasto, gastoSem: gasto / dias * 7, planSem: t.flexPlan / dias * 7, raro: !!subRaro, subRaro, rAp, rGa, rCo, global: subRaro ? 'ask' : [rAp, rGa, rCo].sort((a, b) => PEOR[b] - PEOR[a])[0], difMetas, coinciden: Math.abs(difMetas) <= Math.max(300, 0.15 * apReal), capturas: sub.length };
+    return { p, c, t, cs, dias, apReal, rend, ajuste, hayInv: sub.some((R) => R.hayInv), dMetas: sum(c.metas) - sum(p.metas), dCol: c.colchon - p.colchon, dDeuda: deudaDe(c) - deudaDe(p), dProv: provDe(c) - provDe(p), dTienes: tienes(c) - tienes(p),
+      ev: S2('ev'), evs, eventoNo, gasto, gastoSem: gasto / dias * 7, planSem: t.flexPlan / dias * 7, raro, rAp, rGa, rCo, global: raro ? 'ask' : [rAp, rGa, rCo].sort((a, b) => PEOR[b] - PEOR[a])[0], difMetas, coinciden: Math.abs(difMetas) <= Math.max(300, 0.15 * apReal), capturas: sub.length };
   }
   const resultadosMes = () => grupos().map(resMes);
   const ultimoMes = () => { const g = grupos(); return g.length ? resMes(g.at(-1)) : null; };
@@ -323,11 +331,11 @@ select.in { display:block; width:100%; -webkit-appearance:none; appearance:none;
   }
   // the month: what you had -> set-aside -> market -> withdrawals/contributions -> cushion -> cards -> what you have
   function cascada(R) {
-    const dif = R.difMetas, dLib = R.dCol - R.dProv;
+    const dif = R.difMetas, aj = Math.abs(R.ajuste || 0) >= 50 ? R.ajuste : 0, dLib = R.dCol - R.dProv + aj;
     const items = [{ lab: 'Tenías', v: tienes(R.p), tot: true }, { lab: 'Apartaste', v: R.apReal }].concat(R.hayInv ? [{ lab: 'Mercado', v: R.rend }] : [],
-      [{ lab: dif < 0 ? 'Retiros' : 'Aportaciones', v: dif }, { lab: 'Colchón', v: dLib }, { lab: 'Tarjetas', v: -R.dDeuda }, { lab: 'Tienes', v: tienes(R.c), tot: true }]);
+      [{ lab: dif < 0 ? 'Retiros' : 'Aportaciones', v: dif }, { lab: 'Colchón', v: dLib }].concat(aj ? [{ lab: 'Ajuste', v: -aj, col: 'var(--plan)' }] : [], [{ lab: 'Tarjetas', v: -R.dDeuda }, { lab: 'Tienes', v: tienes(R.c), tot: true }]));
     let lvl = 0; const seg = items.map((it) => { const a = it.tot ? 0 : lvl, b = it.tot ? it.v : lvl + it.v; lvl = b;
-      return { ...it, a, b, col: it.tot ? 'var(--pat)' : it.v >= 0 ? 'var(--ahorro)' : 'var(--bad)', txt: kf(it.v, !it.tot) }; });
+      return { ...it, a, b, col: it.col || (it.tot ? 'var(--pat)' : it.v >= 0 ? 'var(--ahorro)' : 'var(--bad)'), txt: kf(it.v, !it.tot) }; });
     const hiV = Math.max(...seg.flatMap((s) => [s.a, s.b])), loV = Math.min(...seg.filter((s) => !s.tot).flatMap((s) => [s.a, s.b]), seg[0].v, seg.at(-1).v);
     const span = Math.max(hiV - loV, 1), base = Math.max(0, loV - span * 0.9);   // cut axis so the small steps show
     return cascadaSVG(seg, { H: 170, T: 20, B: 22, bw: (b) => Math.min(40, b * 0.7), hi: hiV, lo: base, corte: base > 0, rx: 5, minH: 3, dy: 5, valStyle: 'fill:var(--ink);font-size:9.5px',
@@ -350,19 +358,23 @@ select.in { display:block; width:100%; -webkit-appearance:none; appearance:none;
   // ============================================================ Hoy
   function cardPago() {
     const m = S.modelo, hoy = today(), Pm = plan(m, hoy.slice(0, 7));
-    const ult = diasDePago(m, addDays(hoy, -14), hoy).at(-1), prox = diasDePago(m, hoy, addDays(hoy, 40))[0];
+    let ult = diasDePago(m, addDays(hoy, -14), hoy).at(-1), prox = diasDePago(m, hoy, addDays(hoy, 40))[0];
+    const temprano = !!(prox && S.adelantos[prox] && S.adelantos[prox] <= hoy);   // the next pay already arrived: treat it as today's
+    if (temprano) { ult = prox; prox = diasDePago(m, ult, addDays(ult, 40))[0]; }
+    const marcaLlego = (d, si) => { if (si) S.adelantos[d] = hoy; else delete S.adelantos[d]; save('adelantos'); toast(si ? `Anotado: tu pago del ${largo(d).replace(/ de .*/, '')} cuenta desde hoy.` : 'Listo: tu pago vuelve a su día.'); render(); };
+    const llegoAntes = temprano ? h('div', { class: 'k', style: 'margin:-2px 0 8px' }, `Te llegó antes, el ${largo(S.adelantos[ult]).replace(/ de .*/, '')} · `, h('button', { class: 'btn link', style: 'display:inline;padding:0;font-size:inherit', onclick: () => marcaLlego(ult, false) }, 'Deshacer')) : null;
     const card = h('section', { class: 'card hero-ok', id: 'c-pago' });
     // the streak: the last paydays, with the next one dashed
-    const dias = diasDePago(m, addDays(hoy, -80), hoy).slice(-8); let mesAnt = null;
+    const dias = diasDePago(m, addDays(hoy, -80), temprano ? ult : hoy).slice(-8); let mesAnt = null;
     const racha = h('div', { class: 'racha', 'aria-label': 'Tus últimos apartados' }, dias.map((d) => { const p = S.pagos[d], c = !p ? 's' : p.monto >= 0.9 * p.meta ? 'y' : p.monto > 0 ? 'p' : 'n', lab = d.slice(0, 7) !== mesAnt ? corto(d) : String(+d.slice(8)); mesAnt = d.slice(0, 7);
       return h('div', { title: largo(d) }, h('i', { class: c }, { y: '✓', p: '≈', n: '✕', s: '·' }[c]), lab); }),
       prox ? h('div', {}, h('i', { class: 'f' }), d2(prox, mesAnt)) : null);
     const pref = (() => { const a = Object.keys(S.pagos).sort().reverse().map((d) => S.pagos[d].a).find((x) => x && Object.keys(x).length === 1); const mt = a && S.metas.find((x) => x.id === Object.keys(a)[0]); return mt ? mt.nombre : null; })();
-    const proxLine = prox ? h('div', { class: 'k', style: 'margin-top:14px;font-size:14px' }, 'Próximo: ', h('b', { style: 'color:var(--ink)' }, `${largo(prox).replace(/ de .*/, '')} · aparta ${money(Pm.apartado)}`), pref ? ` → ${pref}` : '') : null;
+    const proxLine = prox ? h('div', { class: 'k', style: 'margin-top:14px;font-size:14px' }, 'Próximo: ', h('b', { style: 'color:var(--ink)' }, `${largo(prox).replace(/ de .*/, '')} · aparta ${money(Pm.apartado)}`), pref ? ` → ${pref}` : '', !temprano && between(hoy, prox) <= 6 ? h('div', {}, h('button', { class: 'btn link', style: 'display:inline;padding:0;font-size:13px;margin-top:4px', onclick: () => marcaLlego(prox, true) }, '¿Ya te pagaron? Márcalo aquí')) : null) : null;
     if (ult && !S.pagos[ult]) {
       const otra = h('input', { class: 'in', type: 'number', inputmode: 'decimal', placeholder: 'Otra cantidad', 'aria-label': 'Otra cantidad apartada', style: 'display:none;margin-top:8px' });
       const guarda = (v) => { S.pagos[ult] = { monto: v, meta: Pm.apartado }; if (v > 0 && S.metas.length === 1) S.pagos[ult].a = { [S.metas[0].id]: v }; save('pagos'); toast(v > 0 ? 'Listo. Así se construye tu patrimonio.' : 'Anotado. El siguiente pago es otra oportunidad.'); render(); };
-      card.append(h('div', { class: 'k' }, `Tu sueldo del ${largo(ult)}`), h('div', { class: 'q' }, `¿Ya apartaste ${money(Pm.apartado)}?`),
+      card.append(h('div', { class: 'k' }, `Tu sueldo del ${largo(ult)}`), llegoAntes, h('div', { class: 'q' }, `¿Ya apartaste ${money(Pm.apartado)}?`),
         h('div', { class: 'row' }, h('button', { class: 'btn verde', onclick: () => guarda(Pm.apartado) }, 'Sí, ya'), h('button', { class: 'btn', onclick: () => { if (otra.style.display === 'none') { otra.style.display = 'block'; otra.focus(); return; } if (otra.value === '') { otra.focus(); return; } guarda(Number(otra.value)); } }, 'Otra cantidad'), h('button', { class: 'btn', onclick: () => guarda(0) }, 'No aparté')), otra, racha);
       return card;
     }
@@ -370,7 +382,7 @@ select.in { display:block; width:100%; -webkit-appearance:none; appearance:none;
     if (v) {
       const g = v.monto >= 0.9 * v.meta ? 'ok' : v.monto > 0 ? 'warn' : 'bad';
       card.append(h('div', { style: 'display:flex;justify-content:space-between;align-items:flex-start;gap:8px' },
-        h('div', {}, h('div', { class: 'k' }, `Tu apartado del ${largo(ult).replace(/ de .*/, '')}`), h('div', { class: 'big', style: `color:var(--${g === 'ok' ? 'ahorro' : g === 'warn' ? 'gasto' : 'bad'})` }, v.monto > 0 ? money(v.monto) : 'No apartaste')),
+        h('div', {}, h('div', { class: 'k' }, `Tu apartado del ${largo(ult).replace(/ de .*/, '')}`), llegoAntes, h('div', { class: 'big', style: `color:var(--${g === 'ok' ? 'ahorro' : g === 'warn' ? 'gasto' : 'bad'})` }, v.monto > 0 ? money(v.monto) : 'No apartaste')),
         h('button', { class: 'st ' + g, style: 'cursor:pointer', 'aria-label': 'Corregir este apartado', onclick: () => { S.corrige = S.corrige === ult ? null : ult; render(); } }, { ok: '✓ Hecho', warn: '≈ Parcial', bad: '✕ Pendiente' }[g])));
       if (S.corrige === ult) card.append(h('div', { class: 'row', style: 'margin-top:10px' }, h('button', { class: 'btn sm', onclick: () => { S.corrige = null; render(); } }, 'Dejarlo así'), h('button', { class: 'btn sm pri', onclick: () => { delete S.pagos[ult]; S.corrige = null; save('pagos'); render(); } }, 'Corregir apartado')));
       if (v.monto > 0) card.append(v.a ? h('div', { class: 'k', style: 'margin-top:6px' }, 'Fue a: ', h('b', { style: 'color:var(--ink);font-weight:600' }, Object.entries(v.a).filter(([, x]) => x > 0).map(([id, x]) => `${(S.metas.find((mt) => mt.id === id) || { nombre: '?' }).nombre}${Object.keys(v.a).length > 1 ? ` ${money(x)}` : ''}`).join(' · ')), ' · ', h('button', { class: 'btn link', style: 'display:inline;padding:0', onclick: () => { delete v.a; save('pagos'); render(); } }, 'Cambiar')) : destinoPicker(ult, v));
@@ -441,6 +453,8 @@ select.in { display:block; width:100%; -webkit-appearance:none; appearance:none;
       h('div', {}, h('span', {}, 'Tu colchón libre'), h('span', {}, `${money(libre(R.c))} · ${libre(R.c) - libre(R.p) >= 0 ? 'subió' : 'bajó'} ${money(Math.abs(libre(R.c) - libre(R.p)))}`)),
       provDe(R.c) > 0.5 ? h('div', {}, h('span', {}, 'Reservado para pagos anuales'), h('span', {}, money(provDe(R.c)))) : null);
   }
+  // one line under the cascade when the month carries an adjustment for a change in your fixed costs
+  const notaAjuste = (R) => Math.abs(R.ajuste || 0) >= 50 ? h('div', { class: 'k', style: 'font-size:12.5px;margin-top:4px' }, h('b', { style: 'color:var(--plan)' }, 'Ajuste: '), `cambiaste tus gastos fijos y tu reserva para pagos que no son de cada mes ${R.ajuste > 0 ? 'subió' : 'bajó'} ${money(Math.abs(R.ajuste))}. No cuenta como gasto.`) : null;
   const tilesResultado = (R) => h('div', { class: 'tiles' },
     h('div', {}, h('span', { class: 'k' }, 'Gastaste por semana'), h('b', { style: `color:var(--${R.raro ? 'faint' : R.rGa === 'bad' ? 'bad' : 'gasto'})` }, R.raro ? 'Falta un dato' : `~${money(R.gastoSem)}`), h('span', { class: 'k' }, `plan ${money(R.planSem)}`)),
     h('div', {}, h('span', { class: 'k' }, 'Apartaste'), h('b', { style: `color:var(--${R.rAp === 'ok' ? 'ahorro' : R.rAp === 'warn' ? 'gasto' : 'bad'})` }, money(R.apReal)), h('span', { class: 'k' }, `de ${money(R.t.apPlan)}`)));
@@ -455,7 +469,7 @@ select.in { display:block; width:100%; -webkit-appearance:none; appearance:none;
     if (n >= 2) {
       const R = ultimoMes();
       card.append(encabezadoMes(R),
-        h('div', { style: 'margin-top:12px' }, cascada(R)), R.raro ? preguntaEvento(R.subRaro || R, R.capturas > 1) : null, tilesResultado(R), eventoManual(R),
+        h('div', { style: 'margin-top:12px' }, cascada(R), notaAjuste(R)), R.raro ? preguntaEvento(R) : null, tilesResultado(R), eventoManual(R),
         h('div', { class: 'row', style: 'margin-top:12px' }, h('button', { class: 'btn', onclick: abrirRevision }, 'Actualizar saldos'), h('button', { class: 'btn', onclick: () => { S.tab = 'historial'; S.abierto = R.c.fecha; render(); scrollTo(0, 0); } }, 'Ver mes completo')));
     } else card.append(h('div', { class: 'k' }, 'Tu punto de partida ya está guardado.'), h('button', { class: 'btn', style: 'width:100%;margin-top:10px', onclick: abrirRevision }, 'Actualizar saldos'));
     if (!pend) { const ym = today().slice(0, 7); card.append(h('div', { class: 'foot' }, `Tu revisión del mes: ${largo(finMes(ym)).replace(/ de .*/, '')}`)); }
@@ -552,28 +566,28 @@ null
     } else box.append(h('button', { class: 'btn link', style: 'font-size:13px;margin-top:4px', onclick: () => { R0.extra = R0.extra || {}; R0.extra[mt.id] = true; render(); } }, '+ Metí o saqué algo además de mis apartados'));
     return box;
   }
-  function preguntaEvento(R, cual) {   // cual: say which capture of the month it is about
+  function preguntaEvento(R) {   // about the whole month; the answer is kept on its latest capture
     const c = R.c, neg = R.gasto < 0;
     const iE = h('input', { class: 'in', type: 'number', inputmode: 'decimal', placeholder: '$0', 'aria-label': 'Cuánto entró fuera de lo normal', id: 'ev-entro' });
     const iS = h('input', { class: 'in', type: 'number', inputmode: 'decimal', placeholder: '$0', 'aria-label': 'Cuánto salió a otra cuenta', id: 'ev-salio' });
     const err = h('div', { class: 'err', 'aria-live': 'polite' });
     const ok = () => { const e = Number(iE.value || 0), s = Number(iS.value || 0); if (!(e > 0 || s > 0)) { err.textContent = 'Escribe un monto aproximado, o toca "No, nada".'; iE.focus(); return; } c.evento = { entro: e, salio: s }; save('cierres'); toast('Anotado. Recalculé tu mes sin ese dinero.'); render(); };
-    return h('div', { class: 'ask', id: 'pregunta' }, cual ? h('div', { class: 'k', style: 'margin-bottom:2px' }, `Sobre tu captura del ${largo(c.fecha)}`) : null, h('b', {}, neg ? 'Tus saldos crecieron más de lo que ganaste.' : 'Te salió más del doble de lo planeado.'),
-      h('div', { style: 'font-size:14px;margin:4px 0 8px' }, neg && c.eventoNo ? 'Dijiste que no entró nada, pero así el gasto sale negativo, y eso no puede ser. ¿Entró dinero que antes no tenías contado (un aguinaldo, un bono, un saldo que no anotaste en tu revisión anterior)? Escribe cuánto.' : neg ? '¿Entró algo fuera de lo normal, como un aguinaldo o un bono? Solo un monto aproximado.' : '¿Parte de eso no fue gasto, como dinero que mandaste a otra cuenta?'),
+    return h('div', { class: 'ask', id: 'pregunta' }, h('div', { class: 'k', style: 'margin-bottom:2px' }, `Sobre ${nomMes(c)}`), h('b', {}, neg ? 'Tus saldos crecieron más de lo que ganaste.' : 'Te salió más del doble de lo planeado.'),
+      h('div', { style: 'font-size:14px;margin:4px 0 8px' }, neg && R.eventoNo ? 'Dijiste que no entró nada, pero así el gasto sale negativo, y eso no puede ser. ¿Entró dinero que antes no tenías contado (un aguinaldo, un bono, un saldo que no anotaste en tu revisión anterior)? Escribe cuánto.' : neg ? '¿Entró algo fuera de lo normal, como un aguinaldo o un bono? Solo un monto aproximado.' : '¿Parte de eso no fue gasto, como dinero que mandaste a otra cuenta?'),
       h('div', { class: 'row' }, h('label', { class: 'fld', style: 'margin:0' }, h('div', { class: 'k' }, 'Entró'), iE), h('label', { class: 'fld', style: 'margin:0' }, h('div', { class: 'k' }, 'Salió a otra cuenta'), iS)), err,
       h('div', { class: 'row', style: 'margin-top:10px' }, h('button', { class: 'btn pri', onclick: ok }, 'Guardar'), h('button', { class: 'btn', onclick: () => { c.eventoNo = true; save('cierres'); render(); } }, neg ? 'No, nada' : 'Todo fue gasto')));
   }
   // optional: declare money out of the ordinary even when the numbers did not look odd (an aguinaldo that got mixed with other things). It goes on the month's latest capture.
   function eventoManual(R) {
     if (R.raro) return null;
-    const c = R.c, abierto = S.declarar === c.fecha, ev = c.evento || {};
-    if (!abierto) return c.evento ? h('button', { class: 'chip', style: 'margin-top:12px', onclick: () => { S.declarar = c.fecha; render(); } }, 'Fuera de lo normal: ', h('b', {}, [c.evento.entro ? `entró ${money(c.evento.entro)}` : '', c.evento.salio ? `salió ${money(c.evento.salio)}` : ''].filter(Boolean).join(', ')), ' · ', h('span', { class: 'a' }, 'Cambiar'))
+    const c = R.c, abierto = S.declarar === c.fecha, cs = R.cs || [c], ev = cs.reduce((a, x) => x.evento ? { entro: a.entro + Number(x.evento.entro || 0), salio: a.salio + Number(x.evento.salio || 0) } : a, { entro: 0, salio: 0 });
+    if (!abierto) return ev.entro || ev.salio ? h('button', { class: 'chip', style: 'margin-top:12px', onclick: () => { S.declarar = c.fecha; render(); } }, 'Fuera de lo normal: ', h('b', {}, [ev.entro ? `entró ${money(ev.entro)}` : '', ev.salio ? `salió ${money(ev.salio)}` : ''].filter(Boolean).join(', ')), ' · ', h('span', { class: 'a' }, 'Cambiar'))
       : h('button', { class: 'btn link', style: 'display:block;font-size:14px;margin-top:8px', onclick: () => { S.declarar = c.fecha; render(); } }, '¿Entró o salió algo fuera de lo normal este mes? ›');
     const iE = h('input', { class: 'in', type: 'number', inputmode: 'decimal', placeholder: '$0', value: ev.entro || '', 'aria-label': 'Cuánto entró fuera de lo normal' });
     const iS = h('input', { class: 'in', type: 'number', inputmode: 'decimal', placeholder: '$0', value: ev.salio || '', 'aria-label': 'Cuánto salió a otra cuenta' });
-    const guarda = () => { const e = Number(iE.value || 0), x = Number(iS.value || 0); if (e > 0 || x > 0) { c.evento = { entro: e, salio: x }; delete c.eventoNo; } else delete c.evento; save('cierres'); S.declarar = null; toast(e > 0 || x > 0 ? 'Anotado. Recalculé tu mes sin ese dinero.' : 'Listo.'); render(); };
+    const guarda = () => { const e = Number(iE.value || 0), x = Number(iS.value || 0); for (const y of cs) { delete y.evento; delete y.eventoNo; } if (e > 0 || x > 0) c.evento = { entro: e, salio: x }; save('cierres'); S.declarar = null; toast(e > 0 || x > 0 ? 'Anotado. Recalculé tu mes sin ese dinero.' : 'Listo.'); render(); };
     return h('div', { class: 'ask', id: 'declarar' }, h('b', {}, 'Dinero fuera de lo normal'),
-      h('div', { style: 'font-size:14px;margin:4px 0 8px' }, 'Lo que entró y no es tu sueldo (aguinaldo, bono, un regalo), o lo que mandaste a otra cuenta que no está en tu app. Solo un monto aproximado.'),
+      h('div', { style: 'font-size:14px;margin:4px 0 8px' }, `El total de ${nomMes(c).replace(/ \(.*/, '')}: lo que entró y no es tu sueldo (aguinaldo, bono, un regalo), o lo que mandaste a otra cuenta que no está en tu app. Solo un monto aproximado.`),
       h('div', { class: 'row' }, h('label', { class: 'fld', style: 'margin:0' }, h('div', { class: 'k' }, 'Entró'), iE), h('label', { class: 'fld', style: 'margin:0' }, h('div', { class: 'k' }, 'Salió a otra cuenta'), iS)),
       h('div', { class: 'row', style: 'margin-top:10px' }, h('button', { class: 'btn pri', onclick: guarda }, 'Guardar'), h('button', { class: 'btn', onclick: () => { S.declarar = null; render(); } }, 'Cancelar')));
   }
@@ -581,8 +595,8 @@ null
     h('div', {}, h('div', { class: 'k' }, nomMes(R.c, true)), h('div', { class: 'big' }, money(tienes(R.c))), cambio(R.dTienes, ' este mes', { tag: 'div', style: 'font-size:13px;font-weight:600' })), pildora(R.global));
   function resultadoCard(R) {
     const box = h('section', { class: 'card' }, encabezadoMes(R),
-      h('div', { style: 'margin-top:12px' }, cascada(R)));
-    if (R.raro) box.append(preguntaEvento(R.subRaro || R, R.capturas > 1));
+      h('div', { style: 'margin-top:12px' }, cascada(R), notaAjuste(R)));
+    if (R.raro) box.append(preguntaEvento(R));
     box.append(tilesResultado(R)); if (!R.raro) box.append(eventoManual(R));
     box.append(filasResultado(R));
     return box;
@@ -705,8 +719,8 @@ null
           h('span', { class: 'sq ' + g }, ICON[g]), h('div', { class: 't' }, h('b', {}, nomMes(R.c, true)), h('span', { class: 'k' }, R.raro ? 'Falta un dato · tócalo para responder' : `Gasto ~${money(R.gastoSem)}/sem · plan ${money(R.planSem)}`)),
           h('div', { style: 'text-align:right' }, cambio(R.dTienes, '', { tag: 'div' }), h('div', { class: 'faint', style: 'font-size:12px' }, abierto ? '▴' : '▾'))));
       if (abierto) {
-        c.append(h('div', { style: 'margin-top:12px' }, cascada(R)));
-        if (R.raro) c.append(preguntaEvento(R.subRaro || R, R.capturas > 1)); else c.append(eventoManual(R));
+        c.append(h('div', { style: 'margin-top:12px' }, cascada(R), notaAjuste(R)));
+        if (R.raro) c.append(preguntaEvento(R)); else c.append(eventoManual(R));
         c.append(filasResultado(R));
       }
       out.push(c);
@@ -787,7 +801,7 @@ null
       h('div', { class: 'row', style: 'margin-top:8px' }, nuevo ? null : h('button', { class: 'btn sm', style: 'color:var(--bad)', onclick: () => { S.mopen2 = null; editar((b) => { b.fijos = b.fijos.filter((z) => z.id !== x.id); }); } }, 'Quitar'), h('button', { class: 'btn sm', onclick: () => { S.mopen2 = null; render(); } }, 'Cancelar'), h('button', { class: 'btn sm pri', onclick: ok }, 'Listo')));
   }
   function descarga(obj, nombre) { const blob = new Blob([JSON.stringify(obj, null, 1)], { type: 'application/json' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nombre; document.body.append(a); a.click(); a.remove(); }
-  function exportar() { descarga({ app: 'mental-finance', version: 2, exportado: new Date().toISOString(), data: { modelo: S.modelo, metas: S.metas, pagos: S.pagos, gastos: S.gastos, cierres: S.cierres } }, `mental-finance-respaldo-${today()}.json`); }
+  function exportar() { descarga({ app: 'mental-finance', version: 2, exportado: new Date().toISOString(), data: { modelo: S.modelo, metas: S.metas, pagos: S.pagos, gastos: S.gastos, cierres: S.cierres, adelantos: S.adelantos } }, `mental-finance-respaldo-${today()}.json`); }
   function exportarV10() { descarga({ app: 'mental-finance', version: 1, exportado: new Date().toISOString(), data: store.get('v10') }, 'mental-finance-version-anterior.json'); }
   function importar() {
     const i = h('input', { type: 'file', accept: '.json,application/json', style: 'display:none' });
@@ -801,8 +815,8 @@ null
   }
   function aplicaImporta() {
     const { N, v10, D } = S.importa;
-    S.modelo = N.modelo; S.metas = N.metas || []; S.pagos = N.pagos || {}; S.gastos = N.gastos || []; S.cierres = (N.cierres || []).slice().sort((a, b) => a.fecha.localeCompare(b.fecha));
-    for (const k of ['modelo', 'metas', 'pagos', 'gastos', 'cierres']) save(k);
+    S.modelo = N.modelo; S.metas = N.metas || []; S.pagos = N.pagos || {}; S.gastos = N.gastos || []; S.cierres = (N.cierres || []).slice().sort((a, b) => a.fecha.localeCompare(b.fecha)); S.adelantos = N.adelantos || {};
+    for (const k of ['modelo', 'metas', 'pagos', 'gastos', 'cierres', 'adelantos']) save(k);
     if (v10) { store.set('v10', D); S.novedades = true; store.set('novedades', true); }
     S.importa = null; S.borrador = null; congela(); toast('Listo: tus datos se cargaron.'); S.tab = 'hoy'; render(); scrollTo(0, 0);
   }
@@ -857,10 +871,10 @@ null
   }
   function saveBar() {
     if (S.tab !== 'modelo' || !S.borrador || JSON.stringify(S.borrador) === JSON.stringify(S.modelo)) return null;   // only when something changed
-    return h('div', { class: 'savebar' }, h('div', {}, h('span', {}, 'Tienes cambios sin guardar'), h('span', { class: 'row', style: 'flex:none;gap:6px' }, h('button', { class: 'btn sm', onclick: () => { S.borrador = null; render(); } }, 'Descartar'), h('button', { class: 'btn sm pri', onclick: () => { const firma = (m) => JSON.stringify((m.fijos || []).map((f) => [f.id, f.mesPago || null])), cambioMes = firma(S.modelo) !== firma(S.borrador); S.modelo = S.borrador; S.borrador = null; save('modelo'); if (cambioMes) reprovisiona(); recongelaHoy(); toast('Guardado. Aplica de hoy en adelante.'); render(); } }, 'Guardar'))));
+    return h('div', { class: 'savebar' }, h('div', {}, h('span', {}, 'Tienes cambios sin guardar'), h('span', { class: 'row', style: 'flex:none;gap:6px' }, h('button', { class: 'btn sm', onclick: () => { S.borrador = null; render(); } }, 'Descartar'), h('button', { class: 'btn sm pri', onclick: () => { S.modelo = S.borrador; S.borrador = null; save('modelo'); recongelaHoy(); toast('Guardado. Aplica de hoy en adelante.'); render(); } }, 'Guardar'))));
   }
   function reprovisiona() { for (const c of S.cierres) c.prov = provEn(S.modelo, c.fecha); save('cierres'); }
-  function recongelaHoy() { const c = S.cierres.at(-1); if (c && c.fecha === today() && S.cierres.length > 1) { delete c.congelado; congela(); } }
+  function recongelaHoy() { const c = S.cierres.at(-1); if (c && c.fecha === today() && S.cierres.length > 1) { c.prov = provEn(S.modelo, c.fecha); delete c.congelado; congela(); } }
 
   // ============================================================ help
   const helpBtn = () => h('button', { class: 'help', 'aria-label': 'Ayuda', onclick: () => { S.sheet = { tipo: 'ayuda' }; render(); } }, '?');
@@ -908,7 +922,7 @@ null
 if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
 try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
 (() => {
-  const VER = 'v17'; let avisado = false;
+  const VER = 'v18'; let avisado = false;
   async function revisar() {
     if (avisado || !navigator.onLine || location.protocol !== 'https:') return;
     try { const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration(); if (reg) reg.update(); } catch (e) {}
