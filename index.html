@@ -129,7 +129,7 @@ select.in { display:block; width:100%; -webkit-appearance:none; appearance:none;
   const store = { get: (k, d) => { try { const v = localStorage.getItem(P + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }, set: (k, v) => { try { localStorage.setItem(P + k, JSON.stringify(v)); } catch (e) {} } };
   const clone = (x) => JSON.parse(JSON.stringify(x));
   const VER = 'proto';
-  const APP_VER = 'v19';
+  const APP_VER = 'v20';
   function reset() { for (const k of ['modelo', 'metas', 'pagos', 'gastos', 'cierres', 'fecha']) if (SEED[k] !== undefined) store.set(k, clone(SEED[k])); store.set('adelantos', {}); store.set('ver', VER); }
   // a new version never erases what you captured: it only loads the starting data if there is nothing saved ("Reiniciar" still resets on purpose)
   if (store.get('modelo') == null) reset(); else store.set('ver', VER);
@@ -340,6 +340,17 @@ select.in { display:block; width:100%; -webkit-appearance:none; appearance:none;
     const span = Math.max(hiV - loV, 1), base = Math.max(0, loV - span * 0.9);   // cut axis so the small steps show
     return cascadaSVG(seg, { H: 170, T: 20, B: 22, bw: (b) => Math.min(40, b * 0.7), hi: hiV, lo: base, corte: base > 0, rx: 5, minH: 3, dy: 5, valStyle: 'fill:var(--ink);font-size:9.5px',
       labY: 164, labStyle: `font-size:${items.length > 6 ? 9 : 10}px`, aria: `Cascada del mes: ${items.map((it) => `${it.lab} ${money(it.v)}`).join(', ')}` });
+  }
+  // what you have today, piece by piece: goals + cushion - reserved for yearly payments - cards = what you have
+  function desglose(c) {
+    const M = sum(c.metas), C = Number(c.colchon || 0), P = provDe(c), D = deudaDe(c), T = M + C - P - D;
+    const items = [{ lab: 'Metas', a: 0, b: M, col: 'var(--ahorro)', txt: money(M) }, { lab: 'Colchón|tus cuentas', a: M, b: M + C, col: 'var(--ahorro)', txt: signed(C) },
+      { lab: 'Reservado|pagos anuales', a: M + C, b: M + C - P, col: 'var(--plan)', txt: signed(-P) }, { lab: 'Tarjetas|sin MSI', a: M + C - P, b: T, col: 'var(--bad)', txt: signed(-D) },
+      { lab: 'Tienes', a: Math.min(0, T), b: T, col: 'var(--pat)', txt: money(T), tot: T >= 0 }];
+    return h('section', { class: 'card' }, h('b', {}, 'Cómo se forma hoy'), h('div', { class: 'k' }, `Tu captura del ${largo(c.fecha)}`),
+      h('div', { style: 'margin-top:10px' }, cascadaSVG(items, { H: 176, T: 18, B: 34, bw: (b) => Math.min(46, b * 0.62), hi: Math.max(1, M + C), lo: Math.min(0, T), rx: 6, minH: 2, dy: 6, valStyle: 'fill:var(--ink);font-weight:600;font-size:11px',
+        labY: 158, labStyle: '', aria: `Lo que tienes hoy: metas ${money(M)}, más colchón ${money(C)}, menos reservado para pagos anuales ${money(P)}, menos tarjetas ${money(D)}, igual a ${money(T)}` })),
+      h('div', { class: 'note' }, `Metas más colchón libre: ${money(M + C - P)}. Tus tarjetas se pagan con tu colchón, por eso se restan.`));
   }
   // the monthly plan: pay -> minus fixed costs -> minus set-aside = what is left to spend
   function cascadaPlan(Pm) {
@@ -720,7 +731,7 @@ null
         h('div', { style: 'margin-top:8px' }, lineChart(pts, { ref: min, refTxt: `mínimo ${money(min)}`, label: 'Tu colchón libre cada mes contra el mínimo' })),
         provDe(u) > 0.5 ? h('div', { class: 'note' }, `Sin contar ${money(provDe(u))} reservados para pagos anuales.`) : null);
     }
-    out.push(card, h('div', { style: 'font-size:20px;font-weight:700;margin:18px 4px 10px;letter-spacing:-.01em' }, 'Tus meses'));
+    out.push(card, sel === 'pat' ? desglose(cs.at(-1)) : null, h('div', { style: 'font-size:20px;font-weight:700;margin:18px 4px 10px;letter-spacing:-.01em' }, 'Tus meses'));
     Rs.slice().reverse().forEach((R) => {
       const abierto = S.abierto === R.c.fecha, g = R.global;
       const c = h('section', { class: 'card month', id: 'mes-' + R.c.fecha },
@@ -931,7 +942,7 @@ null
 if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
 try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
 (() => {
-  const VER = 'v19'; let avisado = false;
+  const VER = 'v20'; let avisado = false;
   async function revisar() {
     if (avisado || !navigator.onLine || location.protocol !== 'https:') return;
     try { const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration(); if (reg) reg.update(); } catch (e) {}
