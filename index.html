@@ -129,7 +129,7 @@ select.in { display:block; width:100%; -webkit-appearance:none; appearance:none;
   const store = { get: (k, d) => { try { const v = localStorage.getItem(P + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }, set: (k, v) => { try { localStorage.setItem(P + k, JSON.stringify(v)); } catch (e) {} } };
   const clone = (x) => JSON.parse(JSON.stringify(x));
   const VER = 'proto';
-  const APP_VER = 'v18';
+  const APP_VER = 'v19';
   function reset() { for (const k of ['modelo', 'metas', 'pagos', 'gastos', 'cierres', 'fecha']) if (SEED[k] !== undefined) store.set(k, clone(SEED[k])); store.set('adelantos', {}); store.set('ver', VER); }
   // a new version never erases what you captured: it only loads the starting data if there is nothing saved ("Reiniciar" still resets on purpose)
   if (store.get('modelo') == null) reset(); else store.set('ver', VER);
@@ -454,7 +454,7 @@ select.in { display:block; width:100%; -webkit-appearance:none; appearance:none;
       provDe(R.c) > 0.5 ? h('div', {}, h('span', {}, 'Reservado para pagos anuales'), h('span', {}, money(provDe(R.c)))) : null);
   }
   // one line under the cascade when the month carries an adjustment for a change in your fixed costs
-  const notaAjuste = (R) => Math.abs(R.ajuste || 0) >= 50 ? h('div', { class: 'k', style: 'font-size:12.5px;margin-top:4px' }, h('b', { style: 'color:var(--plan)' }, 'Ajuste: '), `cambiaste tus gastos fijos y tu reserva para pagos que no son de cada mes ${R.ajuste > 0 ? 'subió' : 'bajó'} ${money(Math.abs(R.ajuste))}. No cuenta como gasto.`) : null;
+  const notaAjuste = (R) => Math.abs(R.ajuste || 0) >= 50 ? h('div', { class: 'k', style: 'font-size:12.5px;margin-top:4px' }, h('b', { style: 'color:var(--plan)' }, `Ajuste de ${money(Math.abs(R.ajuste))}: `), 'corregí tu reserva para pagos que no son de cada mes para que corresponda a tus gastos fijos. No cuenta como gasto.') : null;
   const tilesResultado = (R) => h('div', { class: 'tiles' },
     h('div', {}, h('span', { class: 'k' }, 'Gastaste por semana'), h('b', { style: `color:var(--${R.raro ? 'faint' : R.rGa === 'bad' ? 'bad' : 'gasto'})` }, R.raro ? 'Falta un dato' : `~${money(R.gastoSem)}`), h('span', { class: 'k' }, `plan ${money(R.planSem)}`)),
     h('div', {}, h('span', { class: 'k' }, 'Apartaste'), h('b', { style: `color:var(--${R.rAp === 'ok' ? 'ahorro' : R.rAp === 'warn' ? 'gasto' : 'bad'})` }, money(R.apReal)), h('span', { class: 'k' }, `de ${money(R.t.apPlan)}`)));
@@ -486,8 +486,15 @@ select.in { display:block; width:100%; -webkit-appearance:none; appearance:none;
 
   // ============================================================ monthly review (guided)
   function abrirRevision() {
-    const u = S.cierres.at(-1) || { fecha: today(), metas: {}, tarjetas: {}, colchon: 0, inicio: true };   // first review = starting point
-    S.rev = { paso: 1, metas: {}, tarjetas: {}, colchon: '', mes: u.inicio ? today().slice(0, 7) : pendiente() || today().slice(0, 7), base: u, avance: !u.inicio && !pendiente() };
+    // a second review on the same day redoes today's: it compares against the capture before and starts from what you wrote today, so nothing counts twice
+    const ult = S.cierres.at(-1), hoy = today(), rehace = !!(ult && ult.fecha === hoy && S.cierres.length > 1);
+    const u = rehace ? S.cierres.at(-2) : ult || { fecha: hoy, metas: {}, tarjetas: {}, colchon: 0, inicio: true };   // first review = starting point
+    S.rev = { paso: 1, metas: {}, tarjetas: {}, colchon: '', aport: {}, mes: u.inicio ? hoy.slice(0, 7) : pendiente() || hoy.slice(0, 7), base: u, avance: !u.inicio && !pendiente() };
+    if (rehace) {
+      for (const mt of S.metas) { if (ult.metas[mt.id] != null) S.rev.metas[mt.id] = String(ult.metas[mt.id]); const ex = Number((ult.aport || {})[mt.id] || 0) - aportDePagos(mt.id, u.fecha, hoy); if (Math.abs(ex) >= 0.5) S.rev.aport[mt.id] = String(Math.round(ex * 100) / 100); }
+      for (const tj of S.modelo.tarjetas || []) if (ult.tarjetas[tj.id] != null) S.rev.tarjetas[tj.id] = String(ult.tarjetas[tj.id]);
+      S.rev.colchon = String(ult.colchon);
+    }
     render();
   }
 null
@@ -497,6 +504,8 @@ null
     for (const mt of S.metas) if (mt.tipo === 'inversion') c.aport[mt.id] = aportDePagos(mt.id, u.fecha, hoy) + Number((R0.aport || {})[mt.id] || 0);
     for (const mt of S.metas) { const v = R0.metas[mt.id] === '' || R0.metas[mt.id] == null ? baseMeta(mt, u) : Number(R0.metas[mt.id]); c.metas[mt.id] = v; mt.saldos = mt.saldos.filter((x) => x.fecha !== hoy).concat({ fecha: hoy, saldo: v }); }
     for (const tj of S.modelo.tarjetas || []) c.tarjetas[tj.id] = R0.tarjetas[tj.id] === '' || R0.tarjetas[tj.id] == null ? Number(u.tarjetas[tj.id] || 0) : Number(R0.tarjetas[tj.id]);
+    const antes = S.cierres.find((x) => x.fecha === hoy);   // redoing today's review keeps what you already answered about the month
+    if (antes) for (const k of ['evento', 'eventoNo', 'nota']) if (antes[k] != null) c[k] = antes[k];
     S.cierres = S.cierres.filter((x) => x.fecha !== hoy).concat(c).sort((a, b) => a.fecha.localeCompare(b.fecha));
     congela(); save('metas'); R0.paso = 4; render(); scrollTo(0, 0);
   }
@@ -922,7 +931,7 @@ null
 if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
 try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
 (() => {
-  const VER = 'v18'; let avisado = false;
+  const VER = 'v19'; let avisado = false;
   async function revisar() {
     if (avisado || !navigator.onLine || location.protocol !== 'https:') return;
     try { const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration(); if (reg) reg.update(); } catch (e) {}
