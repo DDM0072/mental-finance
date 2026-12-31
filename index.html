@@ -129,12 +129,12 @@ select.in { display:block; width:100%; -webkit-appearance:none; appearance:none;
   const store = { get: (k, d) => { try { const v = localStorage.getItem(P + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }, set: (k, v) => { try { localStorage.setItem(P + k, JSON.stringify(v)); } catch (e) {} } };
   const clone = (x) => JSON.parse(JSON.stringify(x));
   const VER = 'proto';
-  const APP_VER = 'v20';
+  const APP_VER = 'v21';
   function reset() { for (const k of ['modelo', 'metas', 'pagos', 'gastos', 'cierres', 'fecha']) if (SEED[k] !== undefined) store.set(k, clone(SEED[k])); store.set('adelantos', {}); store.set('ver', VER); }
   // a new version never erases what you captured: it only loads the starting data if there is nothing saved ("Reiniciar" still resets on purpose)
   if (store.get('modelo') == null) reset(); else store.set('ver', VER);
   const S = { modelo: store.get('modelo'), metas: store.get('metas'), pagos: store.get('pagos'), gastos: store.get('gastos'), cierres: store.get('cierres'), fecha: store.get('fecha'), adelantos: store.get('adelantos', {}) || {},
-    tab: 'hoy', declarar: null, borrador: null, abierto: null, mopen: null, hsel: 'pat', sheet: null, rev: null, verGastos: false, novedades: store.get('novedades', false), importa: null };
+    tab: 'hoy', declarar: null, borrador: null, abierto: null, mopen: null, hsel: 'pat', sheet: null, rev: null, verGastos: false, importa: null };
   const save = (k) => store.set(k, S[k]);
 
   // ============================================================ dates and money
@@ -837,10 +837,10 @@ null
     const { N, v10, D } = S.importa;
     S.modelo = N.modelo; S.metas = N.metas || []; S.pagos = N.pagos || {}; S.gastos = N.gastos || []; S.cierres = (N.cierres || []).slice().sort((a, b) => a.fecha.localeCompare(b.fecha)); S.adelantos = N.adelantos || {};
     for (const k of ['modelo', 'metas', 'pagos', 'gastos', 'cierres', 'adelantos']) save(k);
-    if (v10) { store.set('v10', D); S.novedades = true; store.set('novedades', true); }
+    if (v10) { store.set('v10', D); reprovisiona(); }   // a v10 backup: keep an untouched copy, reserve with today's model
     S.importa = null; S.borrador = null; congela(); toast('Listo: tus datos se cargaron.'); S.tab = 'hoy'; render(); scrollTo(0, 0);
   }
-  // ============================================================ v10 -> v11 (same keys, another shape). Runs once on this phone, or when importing a v10 backup.
+  // ============================================================ v10 -> v11 (another shape), only when loading an old v10 backup
   const esV10 = (D) => !!(D && D.modelo && D.modelo.ingresoMonto != null && D.modelo.sueldo == null);
   function migraV10(D) {
     const m0 = D.modelo || {}, TIPO = { esencial: 'necesario', discrecional: 'opcional' }, r2 = (v) => Math.round(v * 100) / 100;
@@ -864,30 +864,6 @@ null
     const metas = (D.metas || []).map((mt) => ({ id: mt.id, nombre: mt.nombre || 'Meta', objetivo: mt.monto ?? null, tipo: 'ahorro', saldos: (mt.saldos || []).filter((x) => x && x.fecha).map((x) => ({ fecha: x.fecha, saldo: Number(x.saldo || 0) })) }));
     const gastos = (D.gastos || []).map((g, k) => ({ id: g.id || 'g' + k, fecha: g.fecha, monto: Number(g.monto || 0), concepto: g.concepto || 'Gasto' }));
     return { modelo, metas, pagos, gastos, cierres };
-  }
-  function migraTelefono() {   // this phone still has v10 data: keep an untouched copy, then convert
-    const D = {}; for (const k of ['modelo', 'metas', 'pagos', 'cierres', 'gastos', 'planHist', 'vista', 'planVer']) D[k] = store.get(k);
-    if (store.get('v10') == null) store.set('v10', D);
-    const N = migraV10(D); Object.assign(S, N); for (const k of ['modelo', 'metas', 'pagos', 'gastos', 'cierres']) save(k);
-    S.novedades = true; store.set('novedades', true);
-  }
-  // ============================================================ one-time "what's new" (after moving from v10)
-  function viewNovedades() {
-    const noMens = (S.modelo.fijos || []).filter((f) => (FREQ[f.frecuencia] || 12) < 12);
-    const seg = (mt) => h('div', { class: 'row', style: 'gap:6px;flex:none' }, [['ahorro', 'Ahorro'], ['inversion', 'Inversión']].map(([v, t]) => h('button', { class: 'btn sm' + (mt.tipo === v ? ' pri' : ''), 'aria-pressed': String(mt.tipo === v), onclick: () => { mt.tipo = v; save('metas'); render(); } }, t)));
-    return [h('div', { class: 'head' }, h('h1', {}, 'Tu app cambió')),
-      h('section', { class: 'card' }, h('div', { style: 'font-size:15px;line-height:1.6' },
-        h('div', {}, '• Revisas tus saldos ', h('b', {}, 'al final de cada mes'), ', o cuando quieras con "Actualizar saldos".'),
-        h('div', {}, '• Lo que puedes gastar es ', h('b', {}, 'el mismo cada semana'), ': tu colchón absorbe los meses de 4 y 5 pagos.'),
-        h('div', {}, '• Tus ', h('b', {}, 'pagos anuales'), ' se reservan poco a poco, y las ', h('b', {}, 'inversiones'), ' muestran aparte lo que ganan o pierden.'))),
-      S.metas.length ? h('section', { class: 'card' }, h('b', {}, '¿Qué es cada meta?'), h('div', { class: 'note', style: 'margin:2px 0 8px' }, 'En una inversión separo lo que gana o pierde con el mercado de lo que tú gastas.'),
-        S.metas.map((mt) => h('div', { class: 'it', style: 'align-items:center' }, h('span', {}, mt.nombre), seg(mt)))) : null,
-      noMens.length ? h('section', { class: 'card' }, h('b', {}, '¿En qué mes pagas estos?'), h('div', { class: 'note', style: 'margin:2px 0 8px' }, 'Así reservo cada mes su parte y el mes que lo pagas no parece un gasto enorme.'),
-        noMens.map((f) => { const s = h('select', { class: 'in', 'aria-label': `Mes en que pagas ${f.concepto}` }, h('option', { value: '' }, 'No sé todavía'), ML.map((n, i) => h('option', { value: i + 1, selected: Number(f.mesPago) === i + 1 }, n.charAt(0).toUpperCase() + n.slice(1))));
-          s.addEventListener('change', () => { if (s.value) f.mesPago = Number(s.value); else delete f.mesPago; save('modelo'); });
-          return h('label', { class: 'fld' }, h('div', { class: 'lab' }, h('span', {}, f.concepto), h('span', {}, `${money(f.monto)} ${FREQ_TXT[f.frecuencia]}`)), s); })) : null,
-      h('div', { class: 'note', style: 'margin:4px 4px 12px' }, 'Tu información anterior quedó guardada en este teléfono; puedes descargarla en Mi modelo › Respaldo. Todo esto lo puedes cambiar después.'),
-      h('button', { class: 'btn pri', style: 'width:100%', onclick: () => { reprovisiona(); congela(); S.novedades = false; store.set('novedades', false); S.tab = 'hoy'; render(); scrollTo(0, 0); } }, 'Entrar')];
   }
   function saveBar() {
     if (S.tab !== 'modelo' || !S.borrador || JSON.stringify(S.borrador) === JSON.stringify(S.modelo)) return null;   // only when something changed
@@ -922,7 +898,6 @@ null
   function render() {
     null
     const app = $('#app'), tabs = $('#tabs');
-    if (S.novedades) { tabs.style.display = 'none'; app.replaceChildren(...viewNovedades().flat().filter(Boolean)); return; }
     if (S.rev) { tabs.style.display = 'none'; app.replaceChildren(...viewRevision().flat().filter(Boolean)); return; }
     tabs.style.display = '';
     tabs.replaceChildren(...TABS.map(([k, t, ico]) => h('button', { 'aria-selected': String(S.tab === k), id: 'tab-' + k, onclick: () => { S.tab = k; S.sheet = null; S.mopen2 = null; render(); scrollTo(0, 0); } }, svgEl(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ico}</svg>`), t)));
@@ -932,7 +907,6 @@ null
     else v = S.tab === 'metas' ? viewMetas() : S.tab === 'historial' ? viewHistorial() : S.tab === 'modelo' ? viewModelo() : viewHoy();
     app.replaceChildren(...v.flat().filter(Boolean), ...[saveBar()].filter(Boolean));
   }
-  if (esV10(S)) migraTelefono();
   congela();
   render();
   window.__mfListo = true;
@@ -942,7 +916,7 @@ null
 if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
 try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
 (() => {
-  const VER = 'v20'; let avisado = false;
+  const VER = 'v21'; let avisado = false;
   async function revisar() {
     if (avisado || !navigator.onLine || location.protocol !== 'https:') return;
     try { const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration(); if (reg) reg.update(); } catch (e) {}
